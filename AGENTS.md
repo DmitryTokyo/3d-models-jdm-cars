@@ -10,3 +10,6 @@
 - Run the application and verify that it works.
 - Fix any errors found during verification.
 - Keep the implementation simple and self-contained.
+
+- Create and modify files only within your assigned working directory.
+- Choose the project structure and number of files yourself.
