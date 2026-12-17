@@ -13,3 +13,15 @@ wheels/
 
 .openchamber/
 
+
+# Node
+node_modules/
+
+# Reference photos
+photos/
+
+# Temporary files of agents
+.tmp/
+
+# Videos
+videos/
