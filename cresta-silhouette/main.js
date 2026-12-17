@@ -1,0 +1,174 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// Outlines are in pixels of the side photo cresta-9 (the car faces left).
+const SIDE = { cx: 503, ground: 484, scale: 199 };
+const TOP = [[30,372],[34,365],[41,361],[43,343],[53,335],[90,324],[150,311],[220,301],[300,292],[318,287],[350,268],
+  [390,242],[420,228],[445,220],[500,214],[560,211],[620,212],[670,216],[697,221],[720,233],[760,251],[800,265],[825,273],
+  [880,276],[940,281],[955,285],[963,305],[966,345],[975,354],[976,385]];
+const BOTTOM = [[30,415],[40,441],[115,446],[265,444],[682,445],[838,435],[900,424],[945,418],[966,412],[976,385]];
+const WHEELS = [187, 757];
+const WHEEL_Y = 423, TIRE_R = 63, ARCH_R = 75;
+
+// Half-width in meters by height in meters (front and rear photos).
+const WIDTH = [[0,.80],[.2,.84],[.45,.875],[.65,.87],[.8,.85],[.9,.81],[1,.75],[1.15,.67],[1.28,.60],[1.4,.52]];
+
+const toX = px => (px - SIDE.cx) / SIDE.scale;
+const toY = py => (SIDE.ground - py) / SIDE.scale;
+
+function lerp(table, v) {
+  if (v <= table[0][0]) return table[0][1];
+  for (let i = 1; i < table.length; i++) {
+    const [b, vb] = table[i], [a, va] = table[i - 1];
+    if (v <= b) return va + (vb - va) * (v - a) / (b - a || 1);
+  }
+  return table.at(-1)[1];
+}
+
+const topAt = px => toY(lerp(TOP, px));
+function bottomAt(px) {
+  let y = toY(lerp(BOTTOM, px));
+  for (const wx of WHEELS) {
+    const d = px - wx;
+    if (Math.abs(d) < ARCH_R) y = Math.max(y, toY(WHEEL_Y - Math.sqrt(ARCH_R ** 2 - d * d)));
+  }
+  return y;
+}
+// The body narrows towards both ends when seen from above.
+function halfWidth(px, y) {
+  const end = Math.min(1, Math.min(px - 30, 976 - px) / 130);
+  return lerp(WIDTH, y) * (.86 + .14 * Math.sin(end * Math.PI / 2));
+}
+
+// Each station along the car is one closed cross-section ring.
+function bodyGeometry() {
+  const STATIONS = 420, ROWS = 36, ACROSS = 16;
+  const rings = [];
+  for (let i = 0; i <= STATIONS; i++) {
+    const px = 30 + 946 * i / STATIONS;
+    const top = topAt(px), bottom = Math.min(bottomAt(px), top - .02);
+    const crown = Math.min(.045, (top - bottom) / 3);
+    const ring = [];
+    const x = toX(px), edge = top - crown;
+    for (let r = 0; r <= ROWS; r++) {               // right side, upwards
+      const y = bottom + (edge - bottom) * r / ROWS;
+      ring.push([x, y, halfWidth(px, y)]);
+    }
+    const wTop = halfWidth(px, edge);
+    for (let a = 1; a < ACROSS; a++) {              // crowned top
+      const t = 1 - 2 * a / ACROSS;
+      ring.push([x, edge + crown * Math.sqrt(1 - t * t), wTop * t]);
+    }
+    for (let r = ROWS; r >= 0; r--) {               // left side, downwards
+      const y = bottom + (edge - bottom) * r / ROWS;
+      ring.push([x, y, -halfWidth(px, y)]);
+    }
+    const wLow = halfWidth(px, bottom);
+    for (let a = 1; a < ACROSS; a++) ring.push([x, bottom, wLow * (2 * a / ACROSS - 1)]);
+    rings.push(ring);
+  }
+
+  const size = rings[0].length;
+  const positions = rings.flat(2);
+  const index = [];
+  for (let i = 0; i < STATIONS; i++) {
+    for (let j = 0; j < size; j++) {
+      const a = i * size + j, b = i * size + (j + 1) % size;
+      index.push(a, a + size, b, b, a + size, b + size);
+    }
+  }
+  for (const [i, flip] of [[0, false], [STATIONS, true]]) {   // end caps
+    const centre = positions.length / 3;
+    const ring = rings[i];
+    positions.push(ring[0][0], (ring[0][1] + ring[ROWS][1]) / 2, 0);
+    for (let j = 0; j < size; j++) {
+      const a = i * size + j, b = i * size + (j + 1) % size;
+      index.push(centre, ...(flip ? [b, a] : [a, b]));
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(index);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+const canvas = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene();
+scene.add(new THREE.HemisphereLight(0xffffff, 0x223044, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 2);
+sun.position.set(-3, 5, 4);
+scene.add(sun);
+
+const paint = new THREE.MeshStandardMaterial({ color: 0x2f9c8f, metalness: .35, roughness: .38, side: THREE.DoubleSide });
+scene.add(new THREE.Mesh(bodyGeometry(), paint));
+
+const rubber = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: .9 });
+const tire = new THREE.CylinderGeometry(TIRE_R / SIDE.scale, TIRE_R / SIDE.scale, .23, 48).rotateX(Math.PI / 2);
+for (const wx of WHEELS) {
+  for (const z of [-.74, .74]) {
+    const wheel = new THREE.Mesh(tire, rubber);
+    wheel.position.set(toX(wx), toY(WHEEL_Y), z);
+    scene.add(wheel);
+  }
+}
+
+const grid = new THREE.GridHelper(10, 20, 0x55606d, 0x2c333c);
+scene.add(grid);
+
+// Each flat view maps world meters onto the pixels of its photo. The front and rear
+// photos are taken from close and low, so they need a separate vertical scale.
+const PHOTOS = '../3d%20model%20toyota%20cresta/photos/';
+const VIEWS = {
+  side:  { file: 'cresta-9-side.png', cx: 503, ground: 484, scale: 199, from: [0, 0, 10] },
+  front: { file: 'cresta-6.png', cx: 500, ground: 594, scale: 446, scaleY: 397, from: [-10, 0, 0] },
+  rear:  { file: 'cresta-7.png', cx: 495, ground: 604, scale: 432, scaleY: 398, from: [10, 0, 0] },
+};
+
+const perspective = new THREE.PerspectiveCamera(32, 1000 / 668, .1, 100);
+perspective.position.set(-5.2, 2.2, 5.4);
+const controls = new OrbitControls(perspective, canvas);
+controls.target.set(0, .6, 0);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI / 2;
+controls.minDistance = 4;
+controls.maxDistance = 14;
+const flat = new THREE.OrthographicCamera();
+
+const photo = document.getElementById('photo');
+const compare = document.getElementById('compare');
+let view = new URLSearchParams(location.search).get('view') || 'free';
+
+function show(name) {
+  view = name in VIEWS ? name : 'free';
+  const v = VIEWS[view];
+  if (v) {
+    flat.left = -v.cx / v.scale;
+    flat.right = (1000 - v.cx) / v.scale;
+    flat.top = v.ground / (v.scaleY ?? v.scale);
+    flat.bottom = (v.ground - 668) / (v.scaleY ?? v.scale);
+    flat.position.set(...v.from);
+    flat.lookAt(0, 0, 0);
+    flat.updateProjectionMatrix();
+    photo.src = PHOTOS + v.file;
+  }
+  photo.hidden = !v || !compare.checked;
+  paint.transparent = !photo.hidden;
+  paint.opacity = photo.hidden ? 1 : .55;
+  paint.needsUpdate = true;
+  grid.visible = !v;
+  controls.enabled = !v;
+  document.getElementById('overlay').hidden = !v;
+  for (const b of document.querySelectorAll('button')) b.classList.toggle('active', b.dataset.view === view);
+}
+for (const b of document.querySelectorAll('button')) b.addEventListener('click', () => show(b.dataset.view));
+compare.addEventListener('change', () => show(view));
+
+new ResizeObserver(() => renderer.setSize(canvas.clientWidth, canvas.clientHeight, false)).observe(canvas);
+show(view);
+renderer.setAnimationLoop(() => {
+  controls.update();
+  renderer.render(scene, VIEWS[view] ? flat : perspective);
+});

@@ -13,6 +13,8 @@
 - Add meaningful interactions where appropriate.
 - Do not ask clarifying questions; make reasonable design decisions.
 - Run the application and verify that it works.
+- Show pages to the user in the Orca built-in browser: `orca tab create --url <url> --focus`. Do not use `open` or an
+  external browser. Also give the link in your answer.
 - Fix any errors found during verification.
 - Keep the implementation simple and self-contained.
 
