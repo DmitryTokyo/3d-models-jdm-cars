@@ -101,12 +101,14 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, join }) {
 
   for (const flip of [p => p, mirror]) {
     // Headlight: chrome bowl, ribbed glass, amber marker at the corner.
-    const lamp = flip([[126,282],[160,279],[329,286],[324,343],[170,339],[128,336]]);
+    const lamp = flip([[126,282],[160,279],[332,284],[323,340],[170,339],[128,336]]);
     patch(lamp, reflector, .004);
-    for (let fx = 180; fx <= 320; fx += 9) bead(flip([[fx,289],[fx - 1,336]]), chrome, .0022, .006);
-    patch(flip([[180,292],[258,294],[256,333],[184,331]]), material(0x4d6490, .14, 1), .006);
-    patch(flip([[266,295],[310,297],[308,331],[267,332]]), material(0xe9eef4, .1, 1), .007);
-    for (let fx = 188; fx <= 306; fx += 14) bead(flip([[fx,294],[fx - 1,331]]), chrome, .0016, .009);
+    const blue = material(0x3f5c99, .16, .9);
+    patch(flip([[130,286],[165,283],[165,336],[132,334]]), material(0x777f88, .2, 1), .006);
+    patch(flip([[179,290],[213,291],[213,335],[182,334]]), blue, .007);
+    patch(flip([[235,292],[279,293],[279,335],[235,335]]), blue, .007);
+    patch(flip([[283,292],[327,291],[320,335],[283,335]]), material(0xf1f4f7, .24, .7), .007);
+    for (let fx = 176; fx <= 318; fx += 6) bead(flip([[fx,287],[fx,336]]), chrome, .0011, .009);
     patch(lamp, lens, .016);
     patch(flip([[128,293],[145,292],[146,333],[129,332]]), amber, .019);
     bead(flip([[166,280],[168,339]]), darkChrome, .005, .017);
@@ -120,11 +122,14 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, join }) {
     patch(flip([[164,493],[250,495],[240,508],[185,507]]), black, .02);
   }
 
-  // Grille: black opening, thin bars, chrome frame and the emblem.
-  const grille = [[331,285],[672,285],[670,329],[654,344],[348,344],[333,329]];
+  // Grille: a trapezoid, wider at the bottom. Its sides are also the inner edges of the lamps.
+  const grille = [[333,284],[667,284],[676,330],[673,340],[662,344],[338,344],[327,340],[324,330]];
   patch(grille, black, .004);
-  for (const fy of [294,303,312,321,330]) bead([[338,fy],[665,fy]], darkChrome, .0042, .01);
-  for (let fx = 362; fx < 660; fx += 27) bead([[fx,290],[fx,340]], black, .002, .008);
+  for (const fy of [294,303,312,321,330]) {
+    const side = 337 - (fy - 284) * 9 / 46;
+    bead([[side,fy],[1000 - side,fy]], darkChrome, .0042, .01);
+  }
+  for (let fx = 362; fx < 660; fx += 27) bead([[fx,288],[fx,342]], black, .002, .008);
   bead(grille, chrome, .009, .012, true);
   patch([[489,292],[515,292],[514,328],[502,340],[490,328]], black, .02);
   bead([[489,292],[515,292],[514,328],[502,340],[490,328]], chrome, .004, .022, true);
