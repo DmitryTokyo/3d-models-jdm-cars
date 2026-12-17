@@ -16,6 +16,38 @@ function lerp(table, v) {
   return table.at(-1)[1];
 }
 
+// Outline of the left headlight opening on the photo.
+const LAMP = [[126,282],[160,279],[332,284],[323,340],[170,339],[128,336]];
+
+function inside(x, y, outline) {
+  let odd = false;
+  outline.forEach(([ax, ay], i) => {
+    const [bx, by] = outline[(i + 1) % outline.length];
+    if ((ay > y) !== (by > y) && x < ax + (bx - ax) * (y - ay) / (by - ay)) odd = !odd;
+  });
+  return odd;
+}
+
+function rowAt(y) {
+  return lerp(HEIGHT.map(([row, height]) => [height, row]).reverse(), y);
+}
+
+// Drops the triangles of the shell that fall inside an outline.
+function cutOpenings(geometry, outlines) {
+  const { position } = geometry.attributes;
+  const half = geometry.userData.half;
+  const index = geometry.index.array;
+  const kept = [];
+  for (let i = 0; i < index.length; i += 3) {
+    const corners = [index[i], index[i + 1], index[i + 2]];
+    const y = corners.reduce((sum, c) => sum + position.getY(c), 0) / 3;
+    const z = corners.reduce((sum, c) => sum + position.getZ(c), 0) / 3;
+    const fx = 500 + HALF * z / half(y);
+    if (!outlines.some(outline => inside(fx, rowAt(y), outline))) kept.push(...corners);
+  }
+  geometry.setIndex(kept);
+}
+
 export function addFront({ scene, paint, toX, toY, halfWidth, section, join }) {
   const { bottom, edge, crown } = section(join);
   const back = toX(join);
@@ -36,8 +68,8 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, join }) {
   const black = material(0x050607, .5);
   const chrome = material(0xdfe4ea, .14, 1);
   const darkChrome = material(0x4a5056, .3, 1);
-  const lens = material(0xdcecff, .03, 0, { transparent: true, opacity: .12, clearcoat: 1, depthWrite: false });
   const amber = material(0xc9771c, .12, .4, { emissive: 0x2a1600 });
+  const marker = material(0xc2461f, .12, .4, { emissive: 0x2a0800 });
   const gold = material(0xd8b45a, .25, 1);
 
   function surface(point, mat, nu, nv) {
@@ -56,7 +88,9 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, join }) {
   // Painted shell. It ends in the same crowned ring as the body.
   const topAtShare = s => edge + crown * Math.sqrt(Math.max(0, 1 - s * s));
   const share = u => Math.sin((u - .5) * Math.PI);            // dense near the corners
-  surface((u, v) => nose(share(u), bottom + (topAtShare(share(u)) - bottom) * v), paint, 160, 90);
+  const shell = surface((u, v) => nose(share(u), bottom + (topAtShare(share(u)) - bottom) * v), paint, 260, 150);
+  shell.geometry.userData.half = width;
+  cutOpenings(shell.geometry, [LAMP, LAMP.map(([x, y]) => [1000 - x, y])]);
   for (const y of [() => bottom, topAtShare]) {
     surface((u, v) => {
       const s = share(u), p = nose(s, y(s));
@@ -100,65 +134,80 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, join }) {
     scene.add(new THREE.Mesh(new THREE.TubeGeometry(path, vectors.length * 2, radius, 8), mat));
   }
 
-  // The inside of the left lamp, painted in photo pixels: depth comes from shading.
-  function lampTexture() {
+  // Ribbed clear glass: mostly transparent, with light vertical flutes.
+  function glassTexture() {
     const canvas = document.createElement('canvas');
     canvas.width = 206 * 6;
     canvas.height = 62 * 6;
     const g = canvas.getContext('2d');
     g.scale(6, 6);
-    g.translate(-126, -279);
-    const fill = (style, x, y, w, h) => { g.fillStyle = style; g.fillRect(x, y, w, h); };
-    const gradient = (make, stops) => {
-      stops.forEach((colour, i) => make.addColorStop(i / (stops.length - 1), colour));
-      return make;
-    };
-    const down = stops => gradient(g.createLinearGradient(0, 279, 0, 341), stops);
-    fill(down(['#59636d', '#aeb8c1', '#dfe5ea', '#8d979f']), 126, 279, 206, 62);
-
-    // A reflector bowl: dark rim, lit floor, bulb.
-    function bowl(x, w, colours, bulb) {
-      g.save();
-      g.beginPath();
-      g.roundRect(x, 287, w, 49, 4);
-      g.clip();
-      fill(gradient(g.createRadialGradient(x + w / 2, 322, 2, x + w / 2, 310, w * .85), colours), x, 287, w, 49);
-      fill(gradient(g.createLinearGradient(0, 287, 0, 304), ['rgba(5,10,22,.7)', 'rgba(5,10,22,0)']), x, 287, w, 17);
-      fill(gradient(g.createRadialGradient(x + w / 2, 314, 0, x + w / 2, 314, 6),
-        ['#ffffff', bulb, 'rgba(255,255,255,0)']), x, 287, w, 49);
-      g.restore();
+    g.fillStyle = 'rgba(238,243,248,.22)';
+    g.fillRect(0, 0, 206, 62);
+    for (let x = 1; x < 206; x += 2.6) {
+      g.fillStyle = 'rgba(255,255,255,.3)';
+      g.fillRect(x, 0, .6, 62);
+      g.fillStyle = 'rgba(40,55,75,.2)';
+      g.fillRect(x + .9, 0, .6, 62);
     }
-    bowl(178, 39, ['#8fa6cc', '#38548c', '#101c36'], 'rgba(170,195,235,.55)');
-    bowl(233, 47, ['#97aed3', '#3a5892', '#111d3a'], 'rgba(170,195,235,.55)');
-    bowl(284, 42, ['#dde3e8', '#aab4bc', '#5d676f'], 'rgba(255,255,255,.5)');
-    fill(down(['#3b4147', '#777f87', '#565d64']), 126, 279, 41, 62);          // smoked corner
-
-    for (let x = 169; x < 332; x += 3.4) {                                     // ribs of the glass
-      fill('rgba(255,255,255,.3)', x, 284, .9, 55);
-      fill('rgba(10,20,35,.28)', x + 1.2, 284, .9, 55);
-    }
-    for (const y of [296, 318]) fill('rgba(255,255,255,.28)', 130, y, 200, .6);
-    fill(down(['rgba(0,0,0,.6)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0)', 'rgba(0,0,0,.35)']), 126, 279, 206, 62);
+    g.fillStyle = 'rgba(255,255,255,.3)';
+    for (const y of [15, 45]) g.fillRect(0, y, 206, .7);
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 8;
     return texture;
   }
-  const art = lampTexture();
-  const lampInside = material(0xffffff, .3, .35, { map: art, emissive: 0xffffff, emissiveMap: art, emissiveIntensity: .05 });
+  const glass = material(0xffffff, .04, 0,
+    { map: glassTexture(), transparent: true, opacity: .97, clearcoat: 1, depthWrite: false });
+  const housing = material(0xb9c1ca, .28, 1);
+  const chromeBlue = material(0xffffff, .24, .95, { vertexColors: true });
+  const silver = material(0xc9d1d9, .26, 1);
+  const DEPTH = .11;
+
+  // A concave reflector between two columns: flat rim, deep middle.
+  function bowl(flip, x0, x1, mat, tints) {
+    const colours = [];
+    const mesh = surface((u, v) => {
+      const a = u * 2 - 1, b = v * 2 - 1;
+      const column = x0 + (x1 - x0) * u;
+      const lift = -.025 - (DEPTH - .03) * Math.sqrt((1 - a ** 4) * (1 - b * b));
+      if (tints) {
+        const blue = Math.max(...tints.map(c => Math.exp(-(((column - c) / 19) ** 4)))) * Math.exp(-(b ** 6));
+        const colour = new THREE.Color(0xcdd4dc).lerp(new THREE.Color(0x39589a), blue);
+        colours.push(colour.r, colour.g, colour.b);
+      }
+      return nose(shareAt(flip(column)), heightAt(336 - 50 * v), lift);
+    }, mat, 90, 24);
+    if (tints) mesh.geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
+  }
+
+  function lamp(mirrored) {
+    const flip = x => mirrored ? 1000 - x : x;
+    const outline = LAMP.map(([x, y]) => [flip(x), y]);
+    const ordered = mirrored ? outline.slice().reverse() : outline;
+    // Housing: back wall and side walls down to it.
+    patch(ordered, housing, -DEPTH);
+    LAMP.forEach(([ax, ay], i) => {
+      const [bx, by] = LAMP[(i + 1) % LAMP.length];
+      surface((u, v) => nose(shareAt(flip(ax + (bx - ax) * u)), heightAt(ay + (by - ay) * u), -DEPTH * v), housing, 40, 4);
+    });
+
+    // The corner lamp is a separate unit. The main lamp has one chrome reflector;
+    // the blue lies deep in it and fades into the chrome.
+    bowl(flip, 130, 168, silver);
+    bowl(flip, 173, 328, chromeBlue, [199, 256]);
+
+    patch(ordered, glass, .004, (fx, fy) => [(flip(fx) - 126) / 206, 1 - (fy - 279) / 62]);
+    const side = [[127,295],[143,305],[143,320],[129,332]];
+    patch(side.map(([x, y]) => [flip(x), y]), marker, .007);
+    bead([[flip(169),280],[flip(171),339]], darkChrome, .0035, .006);
+    bead(ordered, darkChrome, .008, .008, true);
+  }
 
   const mirror = points => points.map(([x, y]) => [1000 - x, y]).reverse();
+  lamp(false);
+  lamp(true);
 
   for (const flip of [p => p, mirror]) {
-    // Headlight: painted reflectors under clear glass, amber marker at the corner.
-    const lamp = flip([[126,282],[160,279],[332,284],[323,340],[170,339],[128,336]]);
-    const left = fx => flip === mirror ? 1000 - fx : fx;
-    patch(lamp, lampInside, .006, (fx, fy) => [(left(fx) - 126) / 206, 1 - (fy - 279) / 62]);
-    patch(lamp, lens, .016);
-    patch(flip([[128,293],[145,292],[146,333],[129,332]]), amber, .019);
-    bead(flip([[166,280],[168,339]]), darkChrome, .005, .017);
-    bead(lamp, darkChrome, .008, .012, true);
-
     // Fog lamp in its pocket and the slot in the lip.
     patch(flip([[128,421],[232,423],[230,463],[150,460],[130,448]]), black, .004);
     patch(flip([[135,426],[222,428],[220,455],[152,453],[137,444]]), material(0x8a6a45, .08, .7), .01);
