@@ -9,3 +9,5 @@ button { padding: 8px 18px; border: 1px solid #46515e; border-radius: 20px; back
 button.active { background: #dfe5ec; color: #101317; }
 #overlay[hidden] { display: none; }
 a { color: #9fc4e8; text-decoration: none; }
+#stage #reference { inset: 8px auto auto 8px; width: 28%; height: auto; border-radius: 8px; }
+#stage #reference[hidden] { display: none; }

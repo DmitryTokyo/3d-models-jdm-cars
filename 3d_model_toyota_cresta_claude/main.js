@@ -49,11 +49,15 @@ function section(px) {
 }
 
 // Each station along the car is one closed cross-section ring.
+const ITERATION = Number(document.body.dataset.iteration || 1);
+const NOSE = 100;                 // iteration 3 builds its own nose up to this column
+
 function bodyGeometry() {
+  const start = ITERATION === 3 ? NOSE : 30;
   const STATIONS = 420, ROWS = 36, ACROSS = 16;
   const rings = [];
   for (let i = 0; i <= STATIONS; i++) {
-    const px = 30 + 946 * i / STATIONS;
+    const px = start + (976 - start) * i / STATIONS;
     const { bottom, crown, edge } = section(px);
     const ring = [];
     const x = toX(px);
@@ -84,7 +88,7 @@ function bodyGeometry() {
       index.push(a, a + size, b, b, a + size, b + size);
     }
   }
-  for (const [i, flip] of [[0, false], [STATIONS, true]]) {   // end caps
+  for (const [i, flip] of [[0, false], [STATIONS, true]].slice(ITERATION === 3 ? 1 : 0)) {   // end caps
     const centre = positions.length / 3;
     const ring = rings[i];
     positions.push(ring[0][0], (ring[0][1] + ring[ROWS][1]) / 2, 0);
@@ -122,13 +126,17 @@ for (const wx of WHEELS) {
   }
 }
 
-if (document.body.dataset.iteration === '2') {
+if (ITERATION >= 2) {
   const { addDetails } = await import('./details.js');
-  addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale });
+  addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2 });
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
   scene.environmentIntensity = .7;
   sun.intensity = 1.2;
+}
+if (ITERATION === 3) {
+  const { addFront } = await import('./front.js');
+  addFront({ scene, paint, toX, toY, halfWidth, section, join: NOSE });
 }
 
 const grid = new THREE.GridHelper(10, 20, 0x55606d, 0x2c333c);
@@ -155,11 +163,22 @@ const flat = new THREE.OrthographicCamera();
 
 const photo = document.getElementById('photo');
 const compare = document.getElementById('compare');
+if (ITERATION === 3) {
+  perspective.position.set(-6.2, 1.5, 3.4);
+  controls.target.set(-1.3, .55, 0);
+  controls.minDistance = 2;
+}
 let view = new URLSearchParams(location.search).get('view') || 'free';
 
 function show(name) {
   view = name in VIEWS ? name : 'free';
-  const v = VIEWS[view];
+  const nose = ITERATION === 3 && view === 'front';
+  const v = nose ? null : VIEWS[view];
+  document.getElementById('reference')?.toggleAttribute('hidden', !nose);
+  if (nose) {
+    perspective.position.set(-6.4, 1.05, 0);
+    controls.target.set(-2, .52, 0);
+  }
   if (v) {
     flat.left = -v.cx / v.scale;
     flat.right = (1000 - v.cx) / v.scale;
@@ -190,5 +209,5 @@ new ResizeObserver(() => renderer.setSize(canvas.clientWidth, canvas.clientHeigh
 show(view);
 renderer.setAnimationLoop(() => {
   controls.update();
-  renderer.render(scene, VIEWS[view] ? flat : perspective);
+  renderer.render(scene, VIEWS[view] && !(ITERATION === 3 && view === 'front') ? flat : perspective);
 });

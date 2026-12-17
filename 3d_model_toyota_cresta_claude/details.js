@@ -41,7 +41,7 @@ function atHeight(table, py) {
   return pa + (pb - pa) * Math.min(1, Math.max(0, (py - a) / (b - a)));
 }
 
-export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale }) {
+export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front }) {
   paint.color.set(0x123f38);
   paint.metalness = .65;
   paint.roughness = .32;
@@ -120,7 +120,7 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
   onTop(325, 440);
   onTop(704, 810);
   for (const window of [FRONT_WINDOW, REAR_WINDOW]) line([...window, window[0]], chrome);
-  for (const seam of SEAMS) line(seam, black);
+  for (const seam of SEAMS) line(front ? seam : seam.map(([px, py]) => [Math.max(px, 100), py]), black);
 
   for (const side of [1, -1]) {
     for (const px of [495, 711]) add(new THREE.CapsuleGeometry(.018, .13, 4, 8).rotateZ(Math.PI / 2), chrome,
@@ -129,17 +129,21 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
     add(new THREE.SphereGeometry(1, 32, 16).scale(.085, .07, .12), paint, [toX(378), toY(285), side * .85]);
     add(new THREE.BoxGeometry(.07, .03, .12), black, [toX(374), toY(296), side * .77]);
     // Lamps.
-    onFace(FRONT_FACE, -.008, 343, 364, side * .46, side * .99, lamp);
-    onFace(FRONT_FACE, -.008, 388, 404, side * .66, side * .93, amber);
     onFace(REAR_FACE, .008, 314, 345, side * .32, side * .99, red);
   }
-  onSides([[43,343],[92,342],[88,364],[42,364]], lamp, .005);
   onSides([[934,313],[964,312],[966,345],[936,343]], red, .005);
-  onFace(FRONT_FACE, -.006, 342, 365, -.44, .44, black);
-  for (const py of [348, 353.5, 359]) onFace(FRONT_FACE, -.01, py, py + 1.4, -.43, .43, chrome);
-  onFace(FRONT_FACE, -.007, 388, 408, -.58, .58, black);
+  if (front) {
+    for (const side of [1, -1]) {
+      onFace(FRONT_FACE, -.008, 343, 364, side * .46, side * .99, lamp);
+      onFace(FRONT_FACE, -.008, 388, 404, side * .66, side * .93, amber);
+    }
+    onSides([[43,343],[92,342],[88,364],[42,364]], lamp, .005);
+    onFace(FRONT_FACE, -.006, 342, 365, -.44, .44, black);
+    for (const py of [348, 353.5, 359]) onFace(FRONT_FACE, -.01, py, py + 1.4, -.43, .43, chrome);
+    onFace(FRONT_FACE, -.007, 388, 408, -.58, .58, black);
+    onFace(FRONT_FACE, -.012, 372, 386, -.2, .2, material(0xf2f2ee, .4));
+  }
   onFace(REAR_FACE, .008, 314, 345, -.32, .32, garnish);
-  onFace(FRONT_FACE, -.012, 372, 386, -.2, .2, material(0xf2f2ee, .4));
   onFace(REAR_FACE, .012, 362, 380, -.2, .2, material(0xf2f2ee, .4));
 
   // Rear spoiler.
