@@ -36,8 +36,7 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, join }) {
   const black = material(0x050607, .5);
   const chrome = material(0xdfe4ea, .14, 1);
   const darkChrome = material(0x4a5056, .3, 1);
-  const reflector = material(0xc4ccd6, .22, 1);
-  const lens = material(0xdcecff, .03, 0, { transparent: true, opacity: .22, clearcoat: 1, depthWrite: false });
+  const lens = material(0xdcecff, .03, 0, { transparent: true, opacity: .12, clearcoat: 1, depthWrite: false });
   const amber = material(0xc9771c, .12, .4, { emissive: 0x2a1600 });
   const gold = material(0xd8b45a, .25, 1);
 
@@ -66,10 +65,11 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, join }) {
   }
 
   // Filled outline in photo pixels, wrapped onto the nose.
-  function patch(outline, mat, lift) {
+  function patch(outline, mat, lift, uvOf) {
     const xs = outline.map(p => p[0]);
     const from = Math.min(...xs) + .05, to = Math.max(...xs) - .05;
-    surface((u, v) => {
+    const photo = [];
+    const mesh = surface((u, v) => {
       const fx = from + (to - from) * u;
       const hits = [];
       outline.forEach(([ax, ay], i) => {
@@ -77,8 +77,11 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, join }) {
         if (ax !== bx && fx >= Math.min(ax, bx) && fx <= Math.max(ax, bx)) hits.push(ay + (by - ay) * (fx - ax) / (bx - ax));
       });
       const low = Math.max(...hits), high = Math.min(...hits);
-      return nose(shareAt(fx), heightAt(low + (high - low) * v), lift);
+      const fy = low + (high - low) * v;
+      photo.push([fx, fy]);
+      return nose(shareAt(fx), heightAt(fy), lift);
     }, mat, 60, 10);
+    if (uvOf) photo.forEach(([fx, fy], i) => mesh.geometry.attributes.uv.setXY(i, ...uvOf(fx, fy)));
   }
 
   // Raised bead along a line in photo pixels.
@@ -97,18 +100,60 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, join }) {
     scene.add(new THREE.Mesh(new THREE.TubeGeometry(path, vectors.length * 2, radius, 8), mat));
   }
 
+  // The inside of the left lamp, painted in photo pixels: depth comes from shading.
+  function lampTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 206 * 6;
+    canvas.height = 62 * 6;
+    const g = canvas.getContext('2d');
+    g.scale(6, 6);
+    g.translate(-126, -279);
+    const fill = (style, x, y, w, h) => { g.fillStyle = style; g.fillRect(x, y, w, h); };
+    const gradient = (make, stops) => {
+      stops.forEach((colour, i) => make.addColorStop(i / (stops.length - 1), colour));
+      return make;
+    };
+    const down = stops => gradient(g.createLinearGradient(0, 279, 0, 341), stops);
+    fill(down(['#59636d', '#aeb8c1', '#dfe5ea', '#8d979f']), 126, 279, 206, 62);
+
+    // A reflector bowl: dark rim, lit floor, bulb.
+    function bowl(x, w, colours, bulb) {
+      g.save();
+      g.beginPath();
+      g.roundRect(x, 287, w, 49, 4);
+      g.clip();
+      fill(gradient(g.createRadialGradient(x + w / 2, 322, 2, x + w / 2, 310, w * .85), colours), x, 287, w, 49);
+      fill(gradient(g.createLinearGradient(0, 287, 0, 304), ['rgba(5,10,22,.7)', 'rgba(5,10,22,0)']), x, 287, w, 17);
+      fill(gradient(g.createRadialGradient(x + w / 2, 314, 0, x + w / 2, 314, 6),
+        ['#ffffff', bulb, 'rgba(255,255,255,0)']), x, 287, w, 49);
+      g.restore();
+    }
+    bowl(178, 39, ['#8fa6cc', '#38548c', '#101c36'], 'rgba(170,195,235,.55)');
+    bowl(233, 47, ['#97aed3', '#3a5892', '#111d3a'], 'rgba(170,195,235,.55)');
+    bowl(284, 42, ['#dde3e8', '#aab4bc', '#5d676f'], 'rgba(255,255,255,.5)');
+    fill(down(['#3b4147', '#777f87', '#565d64']), 126, 279, 41, 62);          // smoked corner
+
+    for (let x = 169; x < 332; x += 3.4) {                                     // ribs of the glass
+      fill('rgba(255,255,255,.3)', x, 284, .9, 55);
+      fill('rgba(10,20,35,.28)', x + 1.2, 284, .9, 55);
+    }
+    for (const y of [296, 318]) fill('rgba(255,255,255,.28)', 130, y, 200, .6);
+    fill(down(['rgba(0,0,0,.6)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0)', 'rgba(0,0,0,.35)']), 126, 279, 206, 62);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 8;
+    return texture;
+  }
+  const art = lampTexture();
+  const lampInside = material(0xffffff, .3, .35, { map: art, emissive: 0xffffff, emissiveMap: art, emissiveIntensity: .05 });
+
   const mirror = points => points.map(([x, y]) => [1000 - x, y]).reverse();
 
   for (const flip of [p => p, mirror]) {
-    // Headlight: chrome bowl, ribbed glass, amber marker at the corner.
+    // Headlight: painted reflectors under clear glass, amber marker at the corner.
     const lamp = flip([[126,282],[160,279],[332,284],[323,340],[170,339],[128,336]]);
-    patch(lamp, reflector, .004);
-    const blue = material(0x3f5c99, .16, .9);
-    patch(flip([[130,286],[165,283],[165,336],[132,334]]), material(0x777f88, .2, 1), .006);
-    patch(flip([[179,290],[213,291],[213,335],[182,334]]), blue, .007);
-    patch(flip([[235,292],[279,293],[279,335],[235,335]]), blue, .007);
-    patch(flip([[283,292],[327,291],[320,335],[283,335]]), material(0xf1f4f7, .24, .7), .007);
-    for (let fx = 176; fx <= 318; fx += 6) bead(flip([[fx,287],[fx,336]]), chrome, .0011, .009);
+    const left = fx => flip === mirror ? 1000 - fx : fx;
+    patch(lamp, lampInside, .006, (fx, fy) => [(left(fx) - 126) / 206, 1 - (fy - 279) / 62]);
     patch(lamp, lens, .016);
     patch(flip([[128,293],[145,292],[146,333],[129,332]]), amber, .019);
     bead(flip([[166,280],[168,339]]), darkChrome, .005, .017);
