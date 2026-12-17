@@ -8,3 +8,4 @@ nav { display: flex; flex-wrap: wrap; justify-content: center; align-items: cent
 button { padding: 8px 18px; border: 1px solid #46515e; border-radius: 20px; background: #1b2027; color: inherit; cursor: pointer; }
 button.active { background: #dfe5ec; color: #101317; }
 #overlay[hidden] { display: none; }
+a { color: #9fc4e8; text-decoration: none; }

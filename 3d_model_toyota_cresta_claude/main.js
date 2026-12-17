@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 // Outlines are in pixels of the side photo cresta-9 (the car faces left).
 const SIDE = { cx: 503, ground: 484, scale: 199 };
@@ -40,16 +41,22 @@ function halfWidth(px, y) {
   return lerp(WIDTH, y) * (.86 + .14 * Math.sin(end * Math.PI / 2));
 }
 
+// Vertical extent of the cross-section at one station.
+function section(px) {
+  const top = topAt(px), bottom = Math.min(bottomAt(px), top - .02);
+  const crown = Math.min(.045, (top - bottom) / 3);
+  return { top, bottom, crown, edge: top - crown };
+}
+
 // Each station along the car is one closed cross-section ring.
 function bodyGeometry() {
   const STATIONS = 420, ROWS = 36, ACROSS = 16;
   const rings = [];
   for (let i = 0; i <= STATIONS; i++) {
     const px = 30 + 946 * i / STATIONS;
-    const top = topAt(px), bottom = Math.min(bottomAt(px), top - .02);
-    const crown = Math.min(.045, (top - bottom) / 3);
+    const { bottom, crown, edge } = section(px);
     const ring = [];
-    const x = toX(px), edge = top - crown;
+    const x = toX(px);
     for (let r = 0; r <= ROWS; r++) {               // right side, upwards
       const y = bottom + (edge - bottom) * r / ROWS;
       ring.push([x, y, halfWidth(px, y)]);
@@ -115,6 +122,15 @@ for (const wx of WHEELS) {
   }
 }
 
+if (document.body.dataset.iteration === '2') {
+  const { addDetails } = await import('./details.js');
+  addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale });
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
+  scene.environmentIntensity = .7;
+  sun.intensity = 1.2;
+}
+
 const grid = new THREE.GridHelper(10, 20, 0x55606d, 0x2c333c);
 scene.add(grid);
 
@@ -155,9 +171,13 @@ function show(name) {
     photo.src = PHOTOS + v.file;
   }
   photo.hidden = !v || !compare.checked;
-  paint.transparent = !photo.hidden;
-  paint.opacity = photo.hidden ? 1 : .55;
-  paint.needsUpdate = true;
+  scene.traverse(({ material }) => {
+    if (!material || material === grid.material) return;
+    material.userData.opacity ??= material.opacity;
+    material.transparent = !photo.hidden || material.userData.opacity < 1;
+    material.opacity = material.userData.opacity * (photo.hidden ? 1 : .55);
+    material.needsUpdate = true;
+  });
   grid.visible = !v;
   controls.enabled = !v;
   document.getElementById('overlay').hidden = !v;
