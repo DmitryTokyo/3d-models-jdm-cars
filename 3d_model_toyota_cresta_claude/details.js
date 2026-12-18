@@ -62,7 +62,7 @@ function atHeight(table, py) {
   return pa + (pb - pa) * Math.min(1, Math.max(0, (py - a) / (b - a)));
 }
 
-export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, photoFace = false, lacquer = false, linerInBody = false, screenFrom = 325, screenReach = .9, wrapScreen = false, spokes = 5, flatSeams = false, sideLine = true, smoothWindows = false, pillarScreen = false, shapedMirrors = false }) {
+export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, photoFace = false, lacquer = false, linerInBody = false, screenFrom = 325, screenReach = .9, wrapScreen = false, spokes = 5, flatSeams = false, sideLine = true, smoothWindows = false, pillarScreen = false, shapedMirrors = false, rearLights = false }) {
   paint.color.set(0x123f38);
   paint.metalness = .65;
   paint.roughness = .32;
@@ -344,9 +344,9 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
       add(new THREE.BoxGeometry(.07, .03, .12), black, [toX(374), toY(296), side * .77]);
     }
     // Lamps.
-    onFace(REAR_FACE, .008, 314, 345, side * .32, side * .99, red);
+    if (!rearLights) onFace(REAR_FACE, .008, 314, 345, side * .32, side * .99, red);
   }
-  onSides([[934,313],[964,312],[966,345],[936,343]], red, .005);
+  if (!rearLights) onSides([[934,313],[964,312],[966,345],[936,343]], red, .005);
   if (front) {
     for (const side of [1, -1]) {
       onFace(FRONT_FACE, -.008, 343, 364, side * .46, side * .99, lamp);
@@ -358,8 +358,46 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
     onFace(FRONT_FACE, -.007, 388, 408, -.58, .58, black);
     onFace(FRONT_FACE, -.012, 372, 386, -.2, .2, material(0xf2f2ee, .4));
   }
-  onFace(REAR_FACE, .008, 314, 345, -.32, .32, garnish);
+  if (rearLights) addRearLights();
+  else onFace(REAR_FACE, .008, 314, 345, -.32, .32, garnish);
   onFace(REAR_FACE, .012, 362, 380, -.2, .2, material(0xf2f2ee, .4));
+
+  function addRearLights() {
+    // Unroll the rear view (photo 7) around both corners to the wing
+    // cutouts in photo 9. The centre of the boot is column zero.
+    const lens = material(0xffffff, .24, .18, {
+      map: rearLensMap(), clearcoat: 1, clearcoatRoughness: .115, envMapIntensity: .58
+    });
+    scene.add(surface((u, v) => {
+      const t = Math.abs(880*u - 440), down = 1 - v;
+      const corner = Math.min(1, Math.max(0, (t - 336) / 32));
+      const wing = Math.max(0, (t - 368) / 72);
+      const angle = corner * Math.PI / 2;
+      const top = 302 + 2 * (t / 440) ** 2 + 7 * corner ** 2 * (3 - 2 * corner) + 7 * wing ** 2;
+      const y = toY(top + (343 + wing - top) * down);
+      const seam = Math.abs(t - 95 - 6 * down);
+      const bevel = Math.min(1, v*40, down*40, (440-t)/3);
+      const rise = .004 * Math.sin(Math.PI*v) - .004 * Math.max(0, 1-seam/3);
+      const back = 966 + 3 * down;
+      const end = 930 + 7 * down + 3 * Math.max(0, 1-4*down) ** 2;
+      const px = back - 9 * (1 - Math.cos(angle)) + (end - back + 9) * wing;
+      const z = halfWidth(px, y) + .011 - .052 * (1-Math.sin(angle));
+      // Return the perimeter into the body even at the crowned boot edge.
+      const depth = .015 + .025 * (1-down) * Math.cos(angle);
+      const inset = rise - (1-bevel) * depth;
+      return [
+        toX(px) + inset * Math.cos(angle),
+        y,
+        Math.sign(.5-u) * (z * Math.min(1,t/336) + inset * Math.sin(angle))
+      ];
+    }, lens, 440, 40));
+
+    const stop = material(0x740812, .19, .3, {clearcoat: 1});
+    for (const [width, radius, x, mat] of [[.44,.011,945,black],[.433,.008,946,stop]]) {
+      add(new THREE.CapsuleGeometry(radius, width, 6, 20).rotateX(Math.PI/2),
+        mat, [toX(x),toY(271),0]);
+    }
+  }
 
   // Rear spoiler.
   add(new THREE.CapsuleGeometry(.028, 1.3, 6, 16).rotateX(Math.PI / 2).scale(2.6, 1, 1), paint, [toX(932), toY(271), 0]);
@@ -1045,4 +1083,93 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
       scene.add(rim);
     }
   }
+}
+
+// Moulded optics in the unlit lenses. The upper reflectors have vertical
+// prisms, while the indicators and reverse lights share horizontal ribs.
+function rearLensMap() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 2640;
+  canvas.height = 240;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(3,3);
+  ctx.translate(440,0);
+  function band(x,y,w,h,colors) {
+    const gradient = ctx.createLinearGradient(0,y,0,y+h);
+    colors.forEach((color,i) => gradient.addColorStop(i/(colors.length-1),color));
+    ctx.fillStyle = gradient;
+    ctx.fillRect(x,y,w,h);
+  }
+  ctx.fillStyle = '#12070b';
+  ctx.fillRect(-440,0,880,80);
+  band(-104,3,208,74,['#390711','#711422','#47070f','#561012','#320609']);
+  for (const sign of [-1,1]) {
+    ctx.save();
+    ctx.scale(sign,1);
+    ctx.beginPath();
+    ctx.moveTo(95,2);
+    ctx.lineTo(437,2);
+    ctx.lineTo(437,78);
+    ctx.lineTo(101,78);
+    ctx.closePath();
+    ctx.clip();
+    band(94,2,344,76,['#28060e','#840915','#450510','#36070b']);
+    band(100,5,334,41,['#540517','#bd1122','#780311','#ad0812','#49030b']);
+    for (const x of [151,240,327,391]) {
+      const reflector = ctx.createRadialGradient(x,32,0,x,32,44);
+      reflector.addColorStop(0,'#ff381a88');
+      reflector.addColorStop(1,'#62001033');
+      ctx.fillStyle = reflector;
+      ctx.fillRect(x-44,7,88,38);
+    }
+    for (let x=103; x<433; x+=4) {
+      band(x,7,1.5,38,['#24000855','#44000a88','#ff736055','#16000799']);
+      ctx.fillStyle = '#ffbca344';
+      ctx.fillRect(x+1.6,34,.7,7);
+    }
+    band(110,48,323,23,['#391611','#a84e23','#d39154','#682915','#ad572a','#502115']);
+    band(110,48,100,23,['#433637','#989192','#d4ccbd','#66585a','#b4ada3','#584c49']);
+    for (let x=111; x<433; x+=2) {
+      ctx.fillStyle = '#21090844';
+      ctx.fillRect(x,49,.8,21);
+    }
+    for (let y=49; y<71; y+=4) {
+      band(110,y,323,3,['#ffffff55','#ffffff0a','#22030a99']);
+    }
+    ctx.fillStyle = '#120407';
+    ctx.rotate(-.078);
+    ctx.fillRect(93,-8,4,90);
+    ctx.fillStyle = '#ffd0cd66';
+    ctx.fillRect(98,-4,.7,83);
+    ctx.restore();
+  }
+  for (let y=5; y<78; y+=2) {
+    ctx.fillStyle = '#10000830';
+    ctx.fillRect(-435,y,870,.55);
+  }
+  ctx.save();
+  ctx.translate(0,48);
+  ctx.scale(1,.5);
+  ctx.font = '24px Arial';
+  ctx.textAlign = 'center';
+  [...'CRESTA'].forEach((letter,i) => {
+    const x = (i-2.5)*25;
+    ctx.fillStyle = '#1a0408';
+    ctx.fillText(letter,x,2);
+    ctx.fillStyle = '#d1bcb5';
+    ctx.fillText(letter,x,0);
+  });
+  ctx.restore();
+  for (const [r,color] of [[8,'#24070b'],[5,'#807575'],[4,'#514847']]) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(77,22,r,0,Math.PI*2);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#170b0b';
+  ctx.fillRect(76.3,19,1.4,6);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  return map;
 }
