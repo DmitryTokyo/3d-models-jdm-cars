@@ -7,6 +7,12 @@ const HEIGHT = [[278,.715],[338,.585],[437,.37],[515,.22]];    // row to metres,
 // profile continues the bonnet line of the body, so the two meet without a step.
 const LOWER = [[.20,46],[.23,34],[.265,31],[.29,37],[.34,38],[.43,37],[.49,30],[.53,29],[.565,30],[.585,41],[.60,44],[.68,45]];
 const ROUNDNESS = 2.8;                                        // corner shape seen from above
+// From iteration 24 the lamps and the grille stand in a nearly flat front, as on the photos of the
+// white car: the front is straight across the grille and rounds only near the corners. The bumper
+// top is a short flat shelf that ends at the lower edge of the lamps, so the lamps stand on the
+// bumper and do not hang over it.
+const FLAT_ROUNDNESS = 4.2;
+const FLAT_LOWER = [[.20,46],[.23,34],[.265,31],[.29,37],[.34,38],[.43,37],[.49,30],[.53,29],[.565,30],[.571,31],[.577,43],[.60,44],[.68,45]];
 
 function smoothstep(a, b, v) {
   const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
@@ -26,7 +32,7 @@ function lerp(table, v) {
 // one curve, so the bonnet rolls down to the lamps without a step; the lower parts keep their shape.
 const BLUR = .02;
 const PROFILE_STEP = .002;
-function makeProfile(points) {
+function makeProfile(points, blurFrom = .58) {
   const rows = [];
   for (let y = 0; y <= 1; y += PROFILE_STEP) {
     let sum = 0, weight = 0;
@@ -35,7 +41,7 @@ function makeProfile(points) {
       sum += lerp(points, y + d) * w;
       weight += w;
     }
-    const up = Math.min(1, Math.max(0, (y - .58) / .08)), down = 1 - Math.min(1, Math.max(0, (y - .72) / .06));
+    const up = Math.min(1, Math.max(0, (y - blurFrom) / .08)), down = 1 - Math.min(1, Math.max(0, (y - .72) / .06));
     const k = up * up * (3 - 2 * up) * down * down * (3 - 2 * down);
     rows.push(lerp(points, y) + (sum / weight - lerp(points, y)) * k);
   }
@@ -117,15 +123,17 @@ function cutOpenings(geometry, outlines) {
   geometry.setIndex(kept);
 }
 
-export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pixel, join, photoGrille = false, photoIntake = false, photoLip = false, noSeamCords = false, wideCorner = false, amberInside = false, fogUnit = false, fogSpread = false }) {
+export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pixel, join, photoGrille = false, photoIntake = false, photoLip = false, noSeamCords = false, wideCorner = false, amberInside = false, fogUnit = false, fogSpread = false, flatNose = false }) {
   const intake = photoIntake ? INTAKE_ROUND : INTAKE;
   const LAMP_AT = amberInside ? LAMP_SOFT : wideCorner ? LAMP_WIDE : LAMP;
   const { bottom, edge, crown } = section(join);
   const back = toX(join);
   const width = (y, x = back) => halfWidth(pixel(x), Math.min(y, edge));
   const upper = [];
-  for (let px = 60; px < join; px += 1) if (topAt(px) > (upper.at(-1)?.[0] ?? LOWER.at(-1)[0] + .01)) upper.push([topAt(px), px]);
-  const profileAt = makeProfile([...LOWER, ...upper, [topAt(join), join], [topAt(join) + .05, join]]);
+  const lower = flatNose ? FLAT_LOWER : LOWER, roundness = flatNose ? FLAT_ROUNDNESS : ROUNDNESS;
+  for (let px = 60; px < join; px += 1) if (topAt(px) > (upper.at(-1)?.[0] ?? lower.at(-1)[0] + .01)) upper.push([topAt(px), px]);
+  // The blur starts above the lower edge of the lamps, so it does not round the shelf of the bumper.
+  const profileAt = makeProfile([...lower, ...upper, [topAt(join), join], [topAt(join) + .05, join]], flatNose ? .6 : .58);
   const heightAt = fy => lerp(HEIGHT, fy);
   const shareAt = fx => (fx - 500) / HALF;
 
@@ -136,7 +144,7 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pi
     // continues over the corners instead of ending in a flat step.
     const fall = crown * (1 - Math.sqrt(1 - k * k)) * smoothstep(.62, .76, y);
     const depth = back - toX(profileAt(y + fall));
-    const x = back - depth * Math.pow(1 - k ** ROUNDNESS, 1 / ROUNDNESS);
+    const x = back - depth * Math.pow(1 - k ** roundness, 1 / roundness);
     return new THREE.Vector3(x - lift * (1 - k ** 6 * .6), y, s * (width(y, x) + lift * k ** 4));
   }
 
@@ -183,7 +191,7 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pi
   const shell = surface((u, v) => {
     const s = share(u), low = bottomAtShare(s);
     return nose(s, low + (topAtShare(s) - low) * v);
-  }, nosePaint, 260, 150);
+  }, nosePaint, 260, flatNose ? 320 : 150);   // the shelf under the lamps needs fine rows
   shell.geometry.userData.half = width;
   cutOpenings(shell.geometry, [LAMP_AT, flipped(LAMP_AT), POCKET, flipped(POCKET), SLOT, flipped(SLOT), intake, ...photoGrille ? [GRILLE] : []]);
   // The bottom strip climbs from the lip edge back to the floor of the body, so no step shows.
