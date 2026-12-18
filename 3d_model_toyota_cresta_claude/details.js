@@ -41,7 +41,7 @@ function atHeight(table, py) {
   return pa + (pb - pa) * Math.min(1, Math.max(0, (py - a) / (b - a)));
 }
 
-export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, spokes = 5 }) {
+export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, spokes = 5 }) {
   paint.color.set(0x123f38);
   paint.metalness = .65;
   paint.roughness = .32;
@@ -240,8 +240,15 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
   const W_TABLE = [[.050, .0315], [.081, .0328], [.091, .0325], [.100, .0308], [.108, .0292],
     [.118, .0280], [.127, .0272], [.137, .0270], [.148, .0274], [.158, .0286], [.169, .0314],
     [.178, .0374], [FACE_R, .0475]];
+  // Iteration 10 (broadSpokes): proportions measured on the wheel photos, as a share of the
+  // visible rim radius: spokes about .25 wide at mid radius, windows from .45 to .76 of the
+  // radius, and a broad flat outer ring of about .24. The spokes flare at both ends into the
+  // hub ring and the outer ring, so the windows are small rounded triangles.
+  const WIN_IN = .099, WIN_OUT = .166;
+  const W_BROAD = [[.050, .040], [.088, .040], [.096, .035], [.104, .0310], [.114, .0292], [.126, .0288],
+    [.138, .0290], [.148, .0310], [.156, .0350], [.162, .0420], [.168, .0540], [.176, .0700], [FACE_R, .0800]];
   function widthAt(r) {
-    const t = W_TABLE;
+    const t = broadSpokes ? W_BROAD : W_TABLE;
     if (r <= t[0][0]) return t[0][1];
     if (r >= t[t.length - 1][0]) return t[t.length - 1][1];
     let i = 1;
@@ -262,7 +269,17 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
   // Flat-topped spoke: a thin plate with a flat plateau, a soft crown and rounded shoulders
   // that turn into almost vertical flanks. Its top is a gentle rise, not a dome, and the foot
   // ends flush with the flange surface so there is no groove.
-  const SPOKE_STEPS = 32;
+  // Iteration 11 (domedFace): the face is slightly convex, the centre stands DOME proud of the
+  // outer ring. The spokes run over the window bead and lie on top of the outer ring, then
+  // fall to it over the last 18 mm, as on the photos.
+  const DOME = .005, RING_Z = .0163, SPOKE_TIP = WIN_OUT + .018;
+  const smooth = t => { const x = Math.min(1, Math.max(0, t)); return x * x * (3 - 2 * x); };
+  function domedTop(r) {
+    const base = .0200 + DOME * (1 - smooth((r - WIN_IN + .012) / (WIN_OUT - WIN_IN + .012)));
+    if (r <= WIN_OUT) return base;
+    return base - (base - (RING_Z - .0004)) * smooth((r - WIN_OUT) / (SPOKE_TIP - WIN_OUT));
+  }
+  const SPOKE_STEPS = domedFace ? 44 : 32;
   const TOP_T = [-1, -.94, -.86, -.77, -.67, -.58, -.52, -.36, -.18, 0, .18, .36, .52, .58, .67, .77, .86, .94, 1];
   function spokeGeometry() {
     const m = TOP_T.length + 2, P = .58, CROWN = .0024;
@@ -274,10 +291,11 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
     };
     const positions = [], indices = [];
     for (let i = 0; i <= SPOKE_STEPS; i++) {
-      const r = R_SPOKE_ROOT + (FACE_R - R_SPOKE_ROOT) * i / SPOKE_STEPS;
+      const r0 = broadSpokes ? WIN_IN - .012 : R_SPOKE_ROOT, r1 = domedFace ? SPOKE_TIP : broadSpokes ? WIN_OUT + .010 : FACE_R;   // broad spokes grow out of the hub ring and sink into the outer ring
+      const r = r0 + (r1 - r0) * i / SPOKE_STEPS;
       const u = Math.min(1, Math.max(0, (r - .07) / (FACE_R - .07)));
-      const w = widthAt(r) * (spokes === 6 ? .8 : 1);   // six spokes are slimmer than five
-      const zTop = .0180 + .0020 * Math.pow(u, 1.15);
+      const w = widthAt(r) * (spokes === 6 && !broadSpokes ? .8 : 1);   // six spokes are slimmer than five
+      const zTop = domedFace ? domedTop(r) : .0180 + .0020 * Math.pow(u, 1.15);
       const h = .0060 + .0024 * u;
       const zBack = zTop - h - .0030;
       for (let j = 0; j < m; j++) {
@@ -328,7 +346,24 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
     }),
     [R + .002, .0192], [R - .006, .0174], [R - .016, .0150], [R - .026, .0130], [R - .030, .0112],
   ];
-  const flangeGeometry = latheGeometry(flangeProfile, flangeAlloy).geometry;
+  // The broad outer ring moves the window edge in from R - .031 to WIN_OUT; the face stays flat
+  // out to the spoke foot.
+  const broadFlangeProfile = [
+    ...flangeProfile.slice(0, 7).map(([r, z]) => [r - (R - .031 - WIN_OUT), z]),
+    [R - .028, FOOT_Z - .0002], [R - .025, FOOT_Z], ...flangeProfile.slice(8),
+  ];
+  // Domed face: a rounded bead around the windows, then a flat ring below the spoke feet.
+  const domedFlangeProfile = [
+    [WIN_OUT, .0040], [WIN_OUT + .0005, .0090], [WIN_OUT + .0015, .0140], [WIN_OUT + .0035, .0175],
+    [WIN_OUT + .0060, .0188], [WIN_OUT + .0090, .0186], [WIN_OUT + .0130, .0172], [WIN_OUT + .0170, RING_Z + .0001],
+    [R - .025, RING_Z], [R - .020, RING_Z + .0003], [R - .016, .0176], [R - .013, .0200], [R - .0105, .0240],
+    ...flangeProfile.slice(13),
+  ];
+  const flangeGeometry = latheGeometry(domedFace ? domedFlangeProfile : broadSpokes ? broadFlangeProfile : flangeProfile, flangeAlloy).geometry;
+  // Back of the broad ring, between the window edge and the barrel, and the hub ring the spokes
+  // grow from around the cap.
+  const ringBackGeometry = new THREE.RingGeometry(WIN_OUT - .001, R - .031, 72, 1);
+  const hubRingGeometry = latheGeometry([[.060, .0195], [.088, .0199], [.094, .0196], [.097, .0188], [WIN_IN, .0168], [WIN_IN + .0012, .0120], [WIN_IN + .0012, .0030]].map(([r, z]) => [r, z + (domedFace && z > .01 ? DOME : 0)]), flangeAlloy).geometry;
   const barrelGeometry = new THREE.CylinderGeometry(R - .0315, R - .0315, .054, 64, 1, true).rotateX(Math.PI / 2);
   const backGeometry = new THREE.CircleGeometry(R - .008, 64);
   const rotorGeometry = new THREE.CircleGeometry(.094, 56);
@@ -454,7 +489,7 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
   const valveCapGeometry = new THREE.CylinderGeometry(.0065, .0065, .007, 16).rotateX(Math.PI / 2).translate(0, 0, .0215);
   const valveTipGeometry = new THREE.SphereGeometry(.0065, 14, 8).scale(1, 1, .28).translate(0, 0, .0248);
   const VALVE_ANGLE = spokes === 6 ? -Math.PI / 3 : -1.02;                       // lower right window, slightly right of centre
-  const VALVE_RADIUS = R - .050;                   // near the flange edge
+  const VALVE_RADIUS = broadSpokes ? WIN_OUT - .010 : R - .050;                   // near the flange edge
   const VALVE_TILT = .42;
 
   for (const px of wheels) {
@@ -512,6 +547,10 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
       if (realBrakes) part(b9.barrel, b9Mat.barrel, 0);
       else part(brakes ? deepBarrelGeometry : barrelGeometry, brakes ? barrelLit : barrel, brakes ? -.0395 : -.019);
       part(flangeGeometry, flangeAlloy, 0);
+      if (broadSpokes) {
+        part(ringBackGeometry, flangeAlloy, .004);
+        part(hubRingGeometry, alloy, 0);
+      }
       if (brakes) {
         // Behind the wheel is the car, not the far wheel: the inner wall of the arch (dark
         // underbody), an axle stub, a strut, a lower arm and a tie rod. A gap stays under the wall.
@@ -547,16 +586,17 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
         spoke.rotation.z = spokes === 6 ? i * Math.PI / 3 : -Math.PI / 5 + i * Math.PI * 2 / 5;
       }
       // Domed cap with the raised three-ellipse badge.
-      part(capGeometry, capAlloy, 0);
+      const lift = domedFace ? DOME : 0;   // cap and badge ride on the domed centre
+      part(capGeometry, capAlloy, lift);
       const badge = (geometry, z, sx, sy, y = 0) => {
         const mesh = part(geometry, badgeMat, z);
         mesh.position.y = y;
         mesh.scale.set(sx, sy, .55);
         return mesh;
       };
-      badge(badgeOuter, .0231, 1, .73);
-      badge(badgeHoriz, .02315, 1, .38, .0016);
-      badge(badgeVert, .02315, .92, 1.66, .0002);
+      badge(badgeOuter, .0231 + lift, 1, .73);
+      badge(badgeHoriz, .02315 + lift, 1, .38, .0016);
+      badge(badgeVert, .02315 + lift, .92, 1.66, .0002);
       scene.add(rim);
     }
   }
