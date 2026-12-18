@@ -26,6 +26,7 @@ const ITERATIONS = [
   { title: 'оранжевый в фонаре бампера растекается, если смотреть прямо', model: 'Opus 5.5, низкие усилия' },
   { title: 'прямой нос: фары и решётка стоят на бампере встык', model: 'Opus 5.5, низкие усилия' },
   { title: 'гладкая крыша и лобовое стекло без полос', model: 'Opus 5.5, низкие усилия' },
+  { title: 'швы дверей — тёмные щели, как у капота, без выпуклых трубок', model: 'Opus 5.5, низкие усилия' },
 ];
 
 // Runs before main.js (a module runs after the page is parsed), so main.js reads the

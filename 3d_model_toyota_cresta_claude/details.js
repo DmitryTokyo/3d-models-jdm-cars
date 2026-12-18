@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { gapRibbon } from './hood.js';
 
 // All outlines are in pixels of the side photo cresta-9, as in main.js.
 const FRONT_WINDOW = [[366,292],[385,271],[410,248],[436,230],[465,223],[533,221],[521,290]];
@@ -42,7 +43,7 @@ function atHeight(table, py) {
   return pa + (pb - pa) * Math.min(1, Math.max(0, (py - a) / (b - a)));
 }
 
-export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, photoFace = false, lacquer = false, linerInBody = false, screenFrom = 325, screenReach = .9, wrapScreen = false, spokes = 5 }) {
+export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, photoFace = false, lacquer = false, linerInBody = false, screenFrom = 325, screenReach = .9, wrapScreen = false, spokes = 5, flatSeams = false }) {
   paint.color.set(0x123f38);
   paint.metalness = .65;
   paint.roughness = .32;
@@ -140,7 +141,30 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
   }
   onTop(704, 810);
   for (const window of [FRONT_WINDOW, REAR_WINDOW]) line([...window, window[0]], chrome);
-  for (const seam of SEAMS.filter((_, i) => fenderLine || i !== 2)) line(front ? seam : seam.map(([px, py]) => [Math.max(px, 100), py]), black);
+  // From iteration 26 the seams are dark gaps that lie flat on the paint, like those around the
+  // bonnet. Before they were round black tubes over the paint and read as raised rubber strips.
+  function gapLine(points) {
+    for (const z of [1, -1]) {
+      const at = (px, py) => new THREE.Vector3(...sidePoint(px, py, z, 0));
+      const samples = [];
+      points.forEach(([px, py], i) => {
+        if (!i) return;
+        const [ax, ay] = points[i - 1];
+        const steps = Math.max(2, Math.ceil(Math.hypot(px - ax, py - ay) / 2));
+        for (let s = i === 1 ? 0 : 1; s <= steps; s++) samples.push([ax + (px - ax) * s / steps, ay + (py - ay) * s / steps]);
+      });
+      const normals = samples.map(([px, py]) => {
+        const n = at(px + .5, py).sub(at(px - .5, py)).cross(at(px, py + .5).sub(at(px, py - .5))).normalize();
+        return n.z * z < 0 ? n.negate() : n;
+      });
+      gapRibbon(scene, samples.map(([px, py]) => at(px, py)), normals);
+    }
+  }
+  for (const seam of SEAMS.filter((_, i) => fenderLine || i !== 2)) {
+    const points = front ? seam : seam.map(([px, py]) => [Math.max(px, 100), py]);
+    if (flatSeams) gapLine(points);
+    else line(points, black);
+  }
 
   for (const side of [1, -1]) {
     for (const px of [495, 711]) add(new THREE.CapsuleGeometry(.018, .13, 4, 8).rotateZ(Math.PI / 2), chrome,

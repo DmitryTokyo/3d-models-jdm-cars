@@ -15,19 +15,12 @@ const WIDTH = .006;                                            // metres: the da
 const CORE = .45;                                              // share of WIDTH that is fully dark: under 3 mm
 const LIFT = .0008;
 
-export function addHoodGaps({ scene, front, join, section, halfWidth, toX }) {
-  const { nose, shareAt, heightAt, topAtShare } = front;
-  // Two surfaces: the nose (share, height) and the crowned top of the body (column, across).
-  const onNose = (s, y) => nose(s, y);
-  const onTop = (px, t) => {
-    const { edge, crown } = section(px);
-    return new THREE.Vector3(toX(px), edge + crown * Math.sqrt(Math.max(0, 1 - t * t)), halfWidth(px, edge) * t);
-  };
-  const centre = new THREE.Vector3(0, .45, 0);
-
-  // A dark ribbon that lies on the paint along a path of surface samples. The middle is
-  // black: the gap itself, about 5 mm. To both sides it fades out, like the shadow of the
-  // panel edges rolling into the gap; on the photos this makes the gap read from far away.
+// A dark ribbon that lies on the paint along a path of surface points. The middle is black: the
+// gap itself, about 3 mm. To both sides it fades out, like the shadow of the panel edges rolling
+// into the gap; on the photos this makes the gap read from far away. The door seams use it too.
+let gapMaterial;
+function gap() {
+  if (gapMaterial) return gapMaterial;
   const fade = document.createElement('canvas');
   fade.width = 64;
   fade.height = 1;
@@ -44,11 +37,43 @@ export function addHoodGaps({ scene, front, join, section, halfWidth, toX }) {
   shade.addColorStop(1, 'rgb(0,0,0)');
   g.fillStyle = shade;
   g.fillRect(0, 0, 64, 1);
-  const gap = new THREE.MeshStandardMaterial({
+  gapMaterial = new THREE.MeshStandardMaterial({
     color: 0x010202, roughness: 1, side: THREE.DoubleSide, transparent: true, depthWrite: false,
     alphaMap: new THREE.CanvasTexture(fade),
     polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6,
   });
+  return gapMaterial;
+}
+
+// `points` lie on the paint, `normals` point out of it.
+export function gapRibbon(scene, points, normals) {
+  const positions = [], uvs = [], index = [];
+  points.forEach((p, i) => {
+    const t = points[Math.min(i + 1, points.length - 1)].clone().sub(points[Math.max(i - 1, 0)]).normalize();
+    const side = t.cross(normals[i]).normalize().multiplyScalar(WIDTH / 2);
+    const base = p.clone().addScaledVector(normals[i], LIFT);
+    positions.push(...base.clone().add(side).toArray(), ...base.clone().sub(side).toArray());
+    uvs.push(0, i / points.length, 1, i / points.length);
+    if (i) index.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i, 2 * i - 1, 2 * i + 1);
+  });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(index);
+  geometry.computeVertexNormals();
+  scene.add(new THREE.Mesh(geometry, gap()));
+}
+
+export function addHoodGaps({ scene, front, join, section, halfWidth, toX }) {
+  const { nose, shareAt, heightAt, topAtShare } = front;
+  // Two surfaces: the nose (share, height) and the crowned top of the body (column, across).
+  const onNose = (s, y) => nose(s, y);
+  const onTop = (px, t) => {
+    const { edge, crown } = section(px);
+    return new THREE.Vector3(toX(px), edge + crown * Math.sqrt(Math.max(0, 1 - t * t)), halfWidth(px, edge) * t);
+  };
+  const centre = new THREE.Vector3(0, .45, 0);
+
   function ribbon(samples) {
     const points = samples.map(([f, a, b]) => f(a, b));
     const normals = samples.map(([f, a, b, ea, eb]) => {
@@ -57,21 +82,7 @@ export function addHoodGaps({ scene, front, join, section, halfWidth, toX }) {
       const p = f(a, b);
       return n.dot(p.sub(centre)) < 0 ? n.negate() : n;
     });
-    const positions = [], uvs = [], index = [];
-    points.forEach((p, i) => {
-      const t = points[Math.min(i + 1, points.length - 1)].clone().sub(points[Math.max(i - 1, 0)]).normalize();
-      const side = t.cross(normals[i]).normalize().multiplyScalar(WIDTH / 2);
-      const base = p.clone().addScaledVector(normals[i], LIFT);
-      positions.push(...base.clone().add(side).toArray(), ...base.clone().sub(side).toArray());
-      uvs.push(0, i / points.length, 1, i / points.length);
-      if (i) index.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i, 2 * i - 1, 2 * i + 1);
-    });
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    geometry.setIndex(index);
-    geometry.computeVertexNormals();
-    scene.add(new THREE.Mesh(geometry, gap));
+    gapRibbon(scene, points, normals);
   }
 
   const N = 120;
