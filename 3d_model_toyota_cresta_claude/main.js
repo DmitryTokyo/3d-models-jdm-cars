@@ -369,7 +369,7 @@ if (ITERATION >= 2) {
 }
 if (ITERATION >= 3) {
   const { addFront } = await import(ITERATION >= 4 ? './front4.js' : './front.js');
-  const { shell, strips } = addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pixel: x => x * SIDE.scale + SIDE.cx, join: NOSE, photoGrille: ITERATION >= 15, photoIntake: ITERATION >= 16, photoLip: ITERATION >= 17 });
+  const { shell, strips } = addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pixel: x => x * SIDE.scale + SIDE.cx, join: NOSE, photoGrille: ITERATION >= 15, photoIntake: ITERATION >= 16, photoLip: ITERATION >= 17, noSeamCords: ITERATION >= 19 });
   weldNormals(body, [shell, ...strips].map(m => m.geometry));
 }
 

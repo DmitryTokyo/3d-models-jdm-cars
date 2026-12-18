@@ -90,7 +90,7 @@ function cutOpenings(geometry, outlines) {
   geometry.setIndex(kept);
 }
 
-export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pixel, join, photoGrille = false, photoIntake = false, photoLip = false }) {
+export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pixel, join, photoGrille = false, photoIntake = false, photoLip = false, noSeamCords = false }) {
   const intake = photoIntake ? INTAKE_ROUND : INTAKE;
   const { bottom, edge, crown } = section(join);
   const back = toX(join);
@@ -320,7 +320,8 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pi
   }
 
   // Bumper: seam under the lamps, lower intake with two bars, lip and plate.
-  bead([[114,349],[200,348],[330,353],[672,353],[800,348],[886,349]], black, .004, .002);
+  // The photo shows no black line under the lamps: the bumper meets the lamp with a fine gap.
+  if (!noSeamCords) bead([[114,349],[200,348],[330,353],[672,353],[800,348],[886,349]], black, .004, .002);
   // A real hole: dark floor, side walls and a painted rounded rim.
   function opening(outline, depth, floor = black) {
     patch(outline, floor, -depth);
@@ -356,7 +357,8 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pi
   }
 
   bead([[120,478],[180,486],[420,482],[580,482],[820,486],[880,478]], paint, .008, .002);
-  bead([[124,475],[180,481],[420,477],[580,477],[820,481],[876,475]], black, .0055, .01);
+  // The lip is in the body colour on the photo; only its rounded edge marks the step.
+  if (!noSeamCords) bead([[124,475],[180,481],[420,477],[580,477],[820,481],[876,475]], black, .0055, .01);
   bead([[500,483],[500,514]], black, .0022, .022);
 
   const label = document.createElement('canvas');
