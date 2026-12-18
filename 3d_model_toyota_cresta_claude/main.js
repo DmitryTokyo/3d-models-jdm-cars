@@ -190,7 +190,7 @@ if (ITERATION >= 2) {
 }
 if (ITERATION === 3) {
   const { addFront } = await import('./front.js');
-  const { shell, strips } = addFront({ scene, paint, toX, toY, halfWidth, section, join: NOSE });
+  const { shell, strips } = addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pixel: x => x * SIDE.scale + SIDE.cx, join: NOSE });
   weldNormals(body, [shell, ...strips].map(m => m.geometry));
 }
 

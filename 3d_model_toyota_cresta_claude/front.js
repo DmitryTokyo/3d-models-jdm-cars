@@ -3,8 +3,9 @@ import * as THREE from 'three';
 // The nose is measured on the front photo cresta-6: columns fx and rows fy.
 const HALF = 390;                                             // photo pixels from the centre to the side
 const HEIGHT = [[278,.74],[338,.585],[437,.37],[515,.22]];    // row to metres, anchored on the side photo
-// Side profile: height in metres to the column of cresta-9 where the nose ends at the centre line.
-const PROFILE = [[.20,46],[.23,34],[.265,31],[.29,37],[.34,38],[.43,37],[.49,30],[.53,29],[.56,30],[.60,34],[.66,36],[.71,42],[.745,50],[.77,60],[.79,74],[.8125,100],[.86,100]];
+// Side profile of the lower nose: height in metres to the column of cresta-9. Above it the
+// profile continues the bonnet line of the body, so the two meet without a step.
+const LOWER = [[.20,46],[.23,34],[.265,31],[.29,37],[.34,38],[.43,37],[.49,30],[.53,29],[.56,30],[.60,34],[.66,36]];
 const ROUNDNESS = 3.6;                                        // corner shape seen from above
 
 function lerp(table, v) {
@@ -20,23 +21,23 @@ function lerp(table, v) {
 // one curve, so the bonnet rolls down to the lamps without a step; the lower parts keep their shape.
 const BLUR = .02;
 const PROFILE_STEP = .002;
-const SMOOTH_PROFILE = (() => {
+function makeProfile(points) {
   const rows = [];
   for (let y = 0; y <= 1; y += PROFILE_STEP) {
     let sum = 0, weight = 0;
     for (let d = -3 * BLUR; d <= 3 * BLUR; d += PROFILE_STEP) {
       const w = Math.exp(-(d * d) / (2 * BLUR * BLUR));
-      sum += lerp(PROFILE, y + d) * w;
+      sum += lerp(points, y + d) * w;
       weight += w;
     }
-    const k = Math.min(1, Math.max(0, (y - .58) / .08));
-    rows.push(lerp(PROFILE, y) + (sum / weight - lerp(PROFILE, y)) * k * k * (3 - 2 * k));
+    const up = Math.min(1, Math.max(0, (y - .58) / .08)), down = 1 - Math.min(1, Math.max(0, (y - .72) / .06));
+    const k = up * up * (3 - 2 * up) * down * down * (3 - 2 * down);
+    rows.push(lerp(points, y) + (sum / weight - lerp(points, y)) * k);
   }
-  return rows;
-})();
-function profileAt(y) {
-  const t = Math.min(SMOOTH_PROFILE.length - 1.001, Math.max(0, y / PROFILE_STEP)), i = Math.floor(t);
-  return SMOOTH_PROFILE[i] + (SMOOTH_PROFILE[i + 1] - SMOOTH_PROFILE[i]) * (t - i);
+  return y => {
+    const t = Math.min(rows.length - 1.001, Math.max(0, y / PROFILE_STEP)), i = Math.floor(t);
+    return rows[i] + (rows[i + 1] - rows[i]) * (t - i);
+  };
 }
 
 // Openings of the bumper on the photo: fog lamp pocket and lip slot (left), central intake.
@@ -71,16 +72,20 @@ function cutOpenings(geometry, outlines) {
     const corners = [index[i], index[i + 1], index[i + 2]];
     const y = corners.reduce((sum, c) => sum + position.getY(c), 0) / 3;
     const z = corners.reduce((sum, c) => sum + position.getZ(c), 0) / 3;
-    const fx = 500 + HALF * z / half(y);
+    const x = corners.reduce((sum, c) => sum + position.getX(c), 0) / 3;
+    const fx = 500 + HALF * z / half(y, x);
     if (!outlines.some(outline => inside(fx, rowAt(y), outline))) kept.push(...corners);
   }
   geometry.setIndex(kept);
 }
 
-export function addFront({ scene, paint, toX, toY, halfWidth, section, join }) {
+export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pixel, join }) {
   const { bottom, edge, crown } = section(join);
   const back = toX(join);
-  const width = y => halfWidth(join, Math.min(y, edge));
+  const width = (y, x = back) => halfWidth(pixel(x), Math.min(y, edge));
+  const upper = [];
+  for (let px = 60; px < join; px += 1) if (topAt(px) > (upper.at(-1)?.[0] ?? LOWER.at(-1)[0] + .01)) upper.push([topAt(px), px]);
+  const profileAt = makeProfile([...LOWER, ...upper, [topAt(join), join], [topAt(join) + .05, join]]);
   const heightAt = fy => lerp(HEIGHT, fy);
   const shareAt = fx => (fx - 500) / HALF;
 
@@ -89,7 +94,7 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, join }) {
     const k = Math.min(1, Math.abs(s));
     const depth = back - toX(profileAt(y));
     const x = back - depth * Math.pow(1 - k ** ROUNDNESS, 1 / ROUNDNESS);
-    return new THREE.Vector3(x - lift * (1 - k ** 6 * .6), y, s * (width(y) + lift * k ** 4));
+    return new THREE.Vector3(x - lift * (1 - k ** 6 * .6), y, s * (width(y, x) + lift * k ** 4));
   }
 
   const material = (color, roughness, metalness = 0, extra = {}) =>
