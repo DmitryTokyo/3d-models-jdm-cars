@@ -222,7 +222,7 @@ const canvas = document.getElementById('view');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 const scene = new THREE.Scene();
-scene.add(new THREE.HemisphereLight(0xffffff, 0x223044, 1.6));
+scene.add(new THREE.HemisphereLight(0xffffff, ITERATION >= 7 ? 0xb8b4aa : 0x223044, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 2);
 sun.position.set(-3, 5, 4);
 scene.add(sun);
@@ -326,7 +326,7 @@ if (ITERATION >= 6) {
 
 if (ITERATION >= 2) {
   const { addDetails } = await import('./details.js');
-  addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2, fenderLine: ITERATION < 4, wheelWell: ITERATION >= 4, rimInside: ITERATION >= 5, valve: ITERATION >= 6 });
+  addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2, fenderLine: ITERATION < 4, wheelWell: ITERATION >= 4, rimInside: ITERATION >= 5, valve: ITERATION >= 6, brakes: ITERATION >= 8, spokes: ITERATION >= 8 ? 6 : 5 });
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
   scene.environmentIntensity = .7;
@@ -340,6 +340,7 @@ if (ITERATION >= 3) {
 
 const grid = new THREE.GridHelper(10, 20, 0x55606d, 0x2c333c);
 scene.add(grid);
+const room = ITERATION >= 7 ? (await import('./room.js')).addRoom(scene) : null;   // light showroom instead of the dark grid
 
 // Each flat view maps world meters onto the pixels of its photo. The front and rear
 // photos are taken from close and low, so they need a separate vertical scale.
@@ -357,7 +358,7 @@ controls.target.set(0, .6, 0);
 controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI / 2;
 controls.minDistance = 4;
-controls.maxDistance = 14;
+controls.maxDistance = ITERATION >= 7 ? 8 : 14;   // iteration 7 keeps the camera inside the room
 const flat = new THREE.OrthographicCamera();
 
 const photo = document.getElementById('photo');
@@ -391,14 +392,15 @@ function show(name) {
   photo.hidden = !v || !compare.checked;
   scene.traverse(({ material }) => {
     for (const m of material ? [].concat(material) : []) {   // a mesh may carry one material per part
-      if (m === grid.material) continue;
+      if (m === grid.material || m.userData.fixed) continue;   // the room is hidden over a photo
       m.userData.opacity ??= m.opacity;
       m.transparent = !photo.hidden || m.userData.opacity < 1;
       m.opacity = m.userData.opacity * (photo.hidden ? 1 : .55);
       m.needsUpdate = true;
     }
   });
-  grid.visible = !v;
+  grid.visible = !v && !room;
+  if (room) room.visible = !v;
   controls.enabled = !v;
   document.getElementById('overlay').hidden = !v;
   for (const b of document.querySelectorAll('button[data-view]')) b.classList.toggle('active', b.dataset.view === view);

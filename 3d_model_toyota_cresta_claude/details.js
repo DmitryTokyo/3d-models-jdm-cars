@@ -41,7 +41,7 @@ function atHeight(table, py) {
   return pa + (pb - pa) * Math.min(1, Math.max(0, (py - a) / (b - a)));
 }
 
-export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false }) {
+export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, spokes = 5 }) {
   paint.color.set(0x123f38);
   paint.metalness = .65;
   paint.roughness = .32;
@@ -175,51 +175,119 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
     }
   }
 
-  // Five-spoke alloy wheels as in the photos: sculpted rounded spokes that flare into an
-  // outer ring, a dished face recessed behind the lip, and a round cap with the badge.
-  // The traced rim edge on cresta-9-wheel-contours.png is 46.1 px from the hub, and the
-  // geometry below is authored for a 42 px rim with a 0.0105 m lip tube, so it is scaled in
-  // its plane to that radius. From iteration 5 (rimInside) the hollow tire of main.js is cut
-  // to 46.1 px and the rim sits in it: the lip runs 0.7 px under the tire bead, so the
-  // visible rim edge stays at 46.1 px, and ends level with the bead, 8 mm behind the widest
-  // point of the sidewall, z .855. Up to iteration 4 the rim face lies on the sidewall plane.
+  // Five-spoke alloy wheels as in the photos: broad flat-topped spokes with rounded shoulders
+  // that stay slim at mid radius and flare late into a single casting flange, large rounded
+  // triangular windows over a dark cavity, a domed cap with the raised Toyota badge and a
+  // tilted valve stem in the lower right window. The traced rim edge on
+  // cresta-9-wheel-contours.png is 46.1 px from the hub, and the geometry below is authored for
+  // a 42 px rim with an outer lip bead of LIP_R, so it is scaled in its plane to that radius.
+  // From iteration 5 (rimInside) the hollow tire of main.js is cut to 46.1 px and the rim sits
+  // in it: the lip runs 0.7 px under the tire bead, so the visible rim edge stays at 46.1 px,
+  // and ends level with the bead, 8 mm behind the widest point of the sidewall, z .855. Up to
+  // iteration 4 the rim face lies on the sidewall plane.
   const R = 42 / scale;
-  const RIM_SCALE = (rimInside ? 46.8 : 46.1) / (42 + .0105 * scale);
-  const LIP_TOP = .026 + .0105 * .75;            // outermost point of the lip in rim-local z
+  const LIP_R = .0080, LIP_H = .0060;
+  const RIM_SCALE = (rimInside ? 46.8 : 46.1) / (42 + LIP_R * scale);
+  const LIP_TOP = .026 + LIP_H;                  // outermost point of the lip in rim-local z
   const RIM_Z = rimInside ? .855 - .008 - LIP_TOP : .855;
-  const alloy = material(0x878c91, .38, .82);
-  const lipAlloy = material(0x989da1, .32, .84);
-  const capAlloy = material(0x898e93, .4, .8);
-  const stepAlloy = material(0x63686d, .5, .75);
-  const barrel = material(0x555a5e, .5, .7);
-  const rotorMat = material(0x3e4246, .55, .7);
-  const caliperMat = material(0x34373a, .65, .35);
-  const badgeMat = material(0x4a4f54, .36, .8);
-  const empty = material(0x050607, .7, .1);
+  // Painted silver pewter paint family: satin finish, soft highlights, no chrome mirror.
+  const satin = { envMapIntensity: 1.0 };
+  const alloy = material(0x5a5b57, .27, .55, satin);
+  const flangeAlloy = material(0x5d5e5a, .26, .55, satin);
+  const capAlloy = material(0x595a56, .25, .55, satin);
+  const badgeAlloy = material(0x676862, .23, .58, satin);
+  const barrel = material(0x2c2f31, .48, .5, { envMapIntensity: .4 });
+  const rotorMat = material(0x131517, .62, .5, { envMapIntensity: .25 });
+  const hubMat = material(0x0c0e10, .72, .45, { envMapIntensity: .2 });
+  const caliperMat = material(0x101214, .74, .3, { envMapIntensity: .2 });
+  const badgeMat = badgeAlloy;
+  const empty = material(0x010202, .95, .05);
 
-  // Sculpted spoke: a curved bar that is narrow at the cap and flares into an arc at the
-  // rim ring. Its cross-section is a rounded dome with straight sides, swept along a dished
-  // centreline, so the top catches light and the shoulders roll into the windows.
-  const FACE_R = R - .028;
-  const SPOKE_ARC = 13, SPOKE_STEPS = 24;
+  // Iteration 8 (brakes): what really sits behind the windows. A cast-iron brake disc with a
+  // hat, a painted caliper over its edge, and a dark dust shield behind, so the windows show
+  // lit grey metal and not a black hole.
+  function discTexture() {
+    const c = document.createElement('canvas');
+    c.width = c.height = 512;
+    const g = c.getContext('2d');
+    g.fillStyle = '#4c4f52';
+    g.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 160; i++) {   // fine concentric scoring from the pads
+      const r = 120 + Math.random() * 136, v = 60 + Math.random() * 70;
+      g.strokeStyle = `rgba(${v},${v},${v + 4},${.15 + Math.random() * .25})`;
+      g.lineWidth = .6 + Math.random() * 1.6;
+      g.beginPath(); g.arc(256, 256, r, 0, Math.PI * 2); g.stroke();
+    }
+    for (let i = 0; i < 2500; i++) {   // light rust bloom
+      g.fillStyle = `rgba(110,78,52,${Math.random() * .08})`;
+      g.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+  const discMat = material(0x8c8c8c, .62, .3, { map: brakes ? discTexture() : null, envMapIntensity: .22 });
+  const discEdgeMat = material(0x6f6c69, .62, .7, { envMapIntensity: .5 });
+  const hatMat = material(0x4b4d4f, .55, .6, { envMapIntensity: .5 });
+  const underbody = material(0x1c1e21, .9, .2, { envMapIntensity: .25 });
+  const suspMetal = material(0x2c2f33, .55, .55, { envMapIntensity: .35 });
+  const barrelLit = material(0x7e817f, .4, .6, { envMapIntensity: .8 });   // inner wall of the rim catches light, as in the photos
+  const caliperPaint = material(0x5d636a, .36, .55, { envMapIntensity: .8 });
+
+  // Half-width of a spoke in metres by radius: broad at the hub collar, narrow through the
+  // middle, then a late flare into the rim foot. Smooth monotone Hermite interpolation.
+  const R_SPOKE_ROOT = .055, FACE_R = R - .024;
+  const W_TABLE = [[.050, .0315], [.081, .0328], [.091, .0325], [.100, .0308], [.108, .0292],
+    [.118, .0280], [.127, .0272], [.137, .0270], [.148, .0274], [.158, .0286], [.169, .0314],
+    [.178, .0374], [FACE_R, .0475]];
+  function widthAt(r) {
+    const t = W_TABLE;
+    if (r <= t[0][0]) return t[0][1];
+    if (r >= t[t.length - 1][0]) return t[t.length - 1][1];
+    let i = 1;
+    while (r > t[i][0]) i++;
+    const [x0, y0] = t[i - 1], [x1, y1] = t[i], h = x1 - x0, s = (r - x0) / h;
+    const slope = j => {
+      if (j <= 0) return (t[1][1] - t[0][1]) / (t[1][0] - t[0][0]);
+      if (j >= t.length - 1) return (t[j][1] - t[j - 1][1]) / (t[j][0] - t[j - 1][0]);
+      const d0 = (t[j][1] - t[j - 1][1]) / (t[j][0] - t[j - 1][0]);
+      const d1 = (t[j + 1][1] - t[j][1]) / (t[j + 1][0] - t[j][0]);
+      return d0 * d1 <= 0 ? 0 : 2 * d0 * d1 / (d0 + d1);
+    };
+    const s2 = s * s, s3 = s2 * s, m0 = slope(i - 1), m1 = slope(i);
+    return (2 * s3 - 3 * s2 + 1) * y0 + (s3 - 2 * s2 + s) * h * m0
+      + (-2 * s3 + 3 * s2) * y1 + (s3 - s2) * h * m1;
+  }
+
+  // Flat-topped spoke: a thin plate with a flat plateau, a soft crown and rounded shoulders
+  // that turn into almost vertical flanks. Its top is a gentle rise, not a dome, and the foot
+  // ends flush with the flange surface so there is no groove.
+  const SPOKE_STEPS = 32;
+  const TOP_T = [-1, -.94, -.86, -.77, -.67, -.58, -.52, -.36, -.18, 0, .18, .36, .52, .58, .67, .77, .86, .94, 1];
   function spokeGeometry() {
-    const r0 = .055, m = SPOKE_ARC + 2;
+    const m = TOP_T.length + 2, P = .58, CROWN = .0024;
+    const topZ = (t, zTop, h) => {
+      const a = Math.abs(t);
+      if (a <= P) return zTop - CROWN * (a / P) ** 2;
+      const s = Math.min(1, (a - P) / (1 - P));
+      return zTop - CROWN - (h - CROWN) * (1 - Math.sqrt(Math.max(0, 1 - s * s)));
+    };
     const positions = [], indices = [];
     for (let i = 0; i <= SPOKE_STEPS; i++) {
-      const r = r0 + (FACE_R - r0) * i / SPOKE_STEPS;
+      const r = R_SPOKE_ROOT + (FACE_R - R_SPOKE_ROOT) * i / SPOKE_STEPS;
       const u = Math.min(1, Math.max(0, (r - .07) / (FACE_R - .07)));
-      const w = .018 + .010 * u + .037 * Math.pow(u, 3.2);
-      const zTop = .015 + .0115 * Math.pow(u, 1.15);
-      const h = .008 + .005 * u;
-      const zBack = zTop - h - .0035;
+      const w = widthAt(r) * (spokes === 6 ? .8 : 1);   // six spokes are slimmer than five
+      const zTop = .0180 + .0020 * Math.pow(u, 1.15);
+      const h = .0060 + .0024 * u;
+      const zBack = zTop - h - .0030;
       for (let j = 0; j < m; j++) {
         let x, z;
         if (j === 0) { x = -w; z = zBack; }
         else if (j === m - 1) { x = w; z = zBack; }
         else {
-          const a = -Math.PI / 2 + Math.PI * (j - 1) / (SPOKE_ARC - 1);
-          x = w * Math.sin(a);
-          z = zTop - h * Math.cos(a);
+          const t = TOP_T[j - 1];
+          x = w * t;
+          z = topZ(t, zTop, h);
         }
         const psi = Math.asin(Math.max(-.95, Math.min(.95, x / r)));
         positions.push(r * Math.sin(psi), r * Math.cos(psi), z);
@@ -240,33 +308,72 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
   }
   const spokeGeometryShared = spokeGeometry();
 
-  // Centre cap: flat face, bevelled edge and a short drum back to the spokes.
+  // A lathe profile around the wheel axis: points are [radius, z] in rim-local metres.
+  function latheGeometry(points, mat, segments = 64) {
+    const geometry = new THREE.LatheGeometry(points.map(([r, z]) => new THREE.Vector2(r, z)), segments).rotateX(Math.PI / 2);
+    return new THREE.Mesh(geometry, mat);
+  }
+
+  // One casting flange: its front face rises from the window edge to the spoke foot, rolls
+  // over a thin rounded outer lip and turns back behind the tire bead. No separate rings.
+  const FOOT_Z = .0200;
+  const flangeProfile = [
+    [R - .031, .0040], [R - .0305, .0080], [R - .030, .0112], [R - .0292, .0145], [R - .0265, .0170],
+    [R - .023, .0186], [R - .019, .0196], [FACE_R, FOOT_Z], [R - .023, .0205], [R - .0195, .0212],
+    [R - .016, .0220], [R - .013, .0232], [R - .0105, .0248], [R - .0096, .0264],
+    // Rounded outer lip bead: ellipse around r = R, z = .026 (radial LIP_R, axial LIP_H).
+    ...[-70, -55, -40, -25, -10, 0, 12, 25, 40, 55, 70, 85, 100, 115, 130].map(deg => {
+      const p = deg * Math.PI / 180;
+      return [R + LIP_R * Math.sin(p), .026 + LIP_H * Math.cos(p)];
+    }),
+    [R + .002, .0192], [R - .006, .0174], [R - .016, .0150], [R - .026, .0130], [R - .030, .0112],
+  ];
+  const flangeGeometry = latheGeometry(flangeProfile, flangeAlloy).geometry;
+  const barrelGeometry = new THREE.CylinderGeometry(R - .0315, R - .0315, .054, 64, 1, true).rotateX(Math.PI / 2);
+  const backGeometry = new THREE.CircleGeometry(R - .008, 64);
+  const rotorGeometry = new THREE.CircleGeometry(.094, 56);
+  const rotorHubGeometry = new THREE.CircleGeometry(.050, 40);
+  const caliperGeometry = new THREE.CapsuleGeometry(.017, .040, 6, 14);
+  const DISC_R = .172, HAT_R = .082, DISC_Z = -.034;
+  const discFaceGeometry = new THREE.RingGeometry(HAT_R, DISC_R, 64, 1);
+  const discEdgeGeometry = new THREE.CylinderGeometry(DISC_R, DISC_R, .020, 64, 1, true).rotateX(Math.PI / 2).translate(0, 0, DISC_Z - .010);
+  const hatGeometry = new THREE.CylinderGeometry(HAT_R - .006, HAT_R, .016, 48, 1, true).rotateX(Math.PI / 2).translate(0, 0, DISC_Z + .008);
+  const hubFaceGeometry = new THREE.CircleGeometry(HAT_R - .006, 48);
+  const deepBarrelGeometry = new THREE.CylinderGeometry(R - .0315, R - .0315, .095, 64, 1, true).rotateX(Math.PI / 2);   // the real barrel is deep and open at the back
+  // Caliper: an annular block over the disc edge (r .118-.168, about 46 degrees), taller than the disc.
+  const caliperBlock = (() => {
+    const a0 = -.40, a1 = .40, ro = .177, ri = .128, steps = 16, shape = new THREE.Shape();
+    for (let i = 0; i <= steps; i++) { const a = a0 + (a1 - a0) * i / steps; shape[i ? 'lineTo' : 'moveTo'](ro * Math.cos(a), ro * Math.sin(a)); }
+    for (let i = steps; i >= 0; i--) { const a = a0 + (a1 - a0) * i / steps; shape.lineTo(ri * Math.cos(a), ri * Math.sin(a)); }
+    const g = new THREE.ExtrudeGeometry(shape, { depth: .046, bevelEnabled: true, bevelSize: .004, bevelThickness: .004, bevelSegments: 2, curveSegments: 1 });
+    return g.translate(0, 0, DISC_Z - .052);
+  })();
+  const CALIPER_AT = 1.0;
+  const bleedGeometry = new THREE.CylinderGeometry(.0045, .0045, .016, 10).rotateY(Math.PI / 2);
+
+  // Domed centre cap with a softly rounded edge, only a few millimetres proud of the spoke roots.
   const CAP_R = .081;
-  const capFaceGeometry = new THREE.CylinderGeometry(CAP_R - .006, CAP_R, .010, 48).rotateX(Math.PI / 2);
-  const capDrumGeometry = new THREE.CylinderGeometry(CAP_R, CAP_R, .012, 48).rotateX(Math.PI / 2);
-  const capFront = .026;
+  const capProfile = [
+    [CAP_R, .010], [CAP_R, .0155], [.0808, .0180], [.0794, .0200], [.0765, .0214], [.0715, .0222],
+    [.062, .0226], [.050, .02285], [.036, .0230], [.020, .02308], [.008, .0231], [0, .02312],
+  ];
+  const capGeometry = latheGeometry(capProfile, capAlloy, 56).geometry;
 
-  // Three-ellipse Toyota badge on the cap.
-  const badgeOuter = new THREE.TorusGeometry(.0175, .0023, 8, 32);
-  const badgeHoriz = new THREE.TorusGeometry(.016, .0020, 8, 28);
-  const badgeVert = new THREE.TorusGeometry(.0082, .0020, 8, 24);
+  // Raised three-ellipse Toyota badge, same silver as the cap: about 28% of the cap width.
+  const badgeOuter = new THREE.TorusGeometry(.0195, .0032, 10, 40);
+  const badgeHoriz = new THREE.TorusGeometry(.0155, .0028, 10, 36);
+  const badgeVert = new THREE.TorusGeometry(.0075, .0028, 10, 28);
 
-  const spokeRingGeometry = new THREE.TorusGeometry(R - .026, .010, 16, 80);
-  const stepGeometry = new THREE.TorusGeometry(R - .014, .0045, 10, 80);
-  const lipGeometry = new THREE.TorusGeometry(R, .0105, 16, 80);
-  const barrelGeometry = new THREE.CylinderGeometry(R - .014, R - .014, .026, 64, 1, true).rotateX(Math.PI / 2);
-  const backGeometry = new THREE.CircleGeometry(R - .004, 64);
-  const rotorGeometry = new THREE.CircleGeometry(.128, 56);
-  const rotorHubGeometry = new THREE.CircleGeometry(.062, 40);
-  const caliperGeometry = new THREE.CapsuleGeometry(.021, .052, 6, 14);
-  // Valve stem: a short rubber stem with a cap in the window between two spokes, pointing
-  // out of the rim the way the valve sits in photos/wheels/cresta-wheel-2.jpg.
-  const valveRubber = material(0x121315, .82);
-  const valveCapMat = material(0x35383b, .45, .55);
-  const valveStemGeometry = new THREE.CylinderGeometry(.004, .0048, .026, 12).rotateX(Math.PI / 2);
-  const valveCapGeometry = new THREE.CylinderGeometry(.0054, .0054, .006, 12).rotateX(Math.PI / 2);
-  const VALVE_ANGLE = -Math.PI * .3;               // centre of the lower right window
-  const VALVE_RADIUS = R - .052;
+  // Valve stem: a short rubber stem leaning away from the hub with a round metallic cap,
+  // sitting near the rim edge of the lower right window as in the wheel photos.
+  const valveRubber = material(0x17181a, .8, .05);
+  const valveCapMat = material(0x6c6e6a, .32, .55, { envMapIntensity: .9 });
+  const valveStemGeometry = new THREE.CylinderGeometry(.0040, .0046, .018, 12).rotateX(Math.PI / 2).translate(0, 0, .009);
+  const valveCapGeometry = new THREE.CylinderGeometry(.0065, .0065, .007, 16).rotateX(Math.PI / 2).translate(0, 0, .0215);
+  const valveTipGeometry = new THREE.SphereGeometry(.0065, 14, 8).scale(1, 1, .28).translate(0, 0, .0248);
+  const VALVE_ANGLE = spokes === 6 ? -Math.PI / 3 : -1.02;                       // lower right window, slightly right of centre
+  const VALVE_RADIUS = R - .050;                   // near the flange edge
+  const VALVE_TILT = .42;
 
   for (const px of wheels) {
     for (const side of [1, -1]) {
@@ -279,44 +386,75 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
         rim.add(mesh);
         return mesh;
       };
-      // Dark well behind the spokes, then the brake disc and caliper seen through the gaps.
-      part(backGeometry, empty, .0025);
-      part(rotorGeometry, rotorMat, .006);
-      part(rotorHubGeometry, rotorMat, .008);
-      const caliper = part(caliperGeometry, caliperMat, .007);
-      caliper.scale.z = .55;
-      caliper.position.set(.101 * Math.cos(.31), .101 * Math.sin(.31), .007);
-      caliper.rotation.z = .31;
-      // Inner barrel wall, stepped outer lip and the raised ring the spokes merge into.
-      part(barrelGeometry, barrel, .013);
-      const lip = part(lipGeometry, lipAlloy, .026);
-      lip.scale.z = .75;
-      const step = part(stepGeometry, stepAlloy, .022);
-      step.scale.z = .6;
-      const spokeRing = part(spokeRingGeometry, alloy, .0195);
-      spokeRing.scale.z = .72;
+      if (brakes) {
+        part(discFaceGeometry, discMat, DISC_Z);
+        part(discEdgeGeometry, discEdgeMat, 0);
+        part(hatGeometry, hatMat, 0);
+        part(hubFaceGeometry, hatMat, DISC_Z + .016);
+        const body = part(caliperBlock, caliperPaint, 0);
+        body.rotation.z = CALIPER_AT;   // upper right, in the window like on the car
+        const bleed = part(bleedGeometry, hatMat, DISC_Z - .052);
+        bleed.position.set(.172 * Math.cos(CALIPER_AT + .3), .172 * Math.sin(CALIPER_AT + .3), 0);
+        bleed.rotation.z = CALIPER_AT + .3;
+      } else {
+        // Dark cavity deep behind the spokes, with a darkened rotor and hub subtle inside it.
+        part(backGeometry, empty, -.046);
+        part(rotorGeometry, rotorMat, -.031);
+        part(rotorHubGeometry, hubMat, -.024);
+        const caliper = part(caliperGeometry, caliperMat, -.024);
+        caliper.scale.z = .55;
+        caliper.position.x = 0;
+        caliper.position.y = -.088;
+        caliper.rotation.z = -Math.PI / 2;
+      }
+      // Inner barrel wall and the single casting flange the spokes blend into.
+      part(brakes ? deepBarrelGeometry : barrelGeometry, brakes ? barrelLit : barrel, brakes ? -.0395 : -.019);
+      part(flangeGeometry, flangeAlloy, 0);
+      if (brakes) {
+        // Behind the wheel is the car, not the far wheel: the inner wall of the arch (dark
+        // underbody), an axle stub, a strut, a lower arm and a tie rod. A gap stays under the wall.
+        const cx = toX(px), cy = toY(wheelY), zs = side;
+        const put = (geometry, mat, x, y, z, rot = [0, 0, 0]) => {
+          const mesh = new THREE.Mesh(geometry, mat);
+          mesh.position.set(cx + x, cy + y, zs * z);
+          mesh.rotation.set(...rot);
+          scene.add(mesh);
+        };
+        const floorY = .24, wallH = cy + .30 - floorY;   // the wall ends under the body, it never hangs below the bumper
+        put(new THREE.PlaneGeometry(.80, wallH), underbody, 0, floorY + wallH / 2 - cy, .50);
+        put(new THREE.CylinderGeometry(.030, .030, .30, 16).rotateX(Math.PI / 2), suspMetal, 0, 0, .64);                 // axle shaft
+        put(new THREE.CylinderGeometry(.040, .040, .26, 16), suspMetal, -.045, .13, .73);                                 // strut
+        put(new THREE.CylinderGeometry(.024, .024, .34, 12).rotateX(Math.PI / 2), suspMetal, .02, -.075, .66, [0, -.25 * zs, 0]);   // lower arm
+        put(new THREE.CylinderGeometry(.010, .010, .30, 8).rotateX(Math.PI / 2), suspMetal, .13, -.035, .66, [0, .12 * zs, 0]);    // tie rod
+      }
       if (valve) {
-        const vx = VALVE_RADIUS * Math.cos(VALVE_ANGLE), vy = VALVE_RADIUS * Math.sin(VALVE_ANGLE);
-        part(valveStemGeometry, valveRubber, .017).position.set(vx, vy, .017);
-        part(valveCapGeometry, valveCapMat, .0315).position.set(vx, vy, .0315);
+        const g = new THREE.Group();
+        g.position.set(VALVE_RADIUS * Math.cos(VALVE_ANGLE), VALVE_RADIUS * Math.sin(VALVE_ANGLE), .004);
+        g.rotation.z = VALVE_ANGLE - Math.PI / 2;
+        for (const [geometry, mat] of [[valveStemGeometry, valveRubber], [valveCapGeometry, valveCapMat], [valveTipGeometry, valveCapMat]]) {
+          const mesh = new THREE.Mesh(geometry, mat);
+          mesh.rotation.x = -VALVE_TILT;
+          g.add(mesh);
+        }
+        rim.add(g);
       }
-      // Five dished spokes, with an opening at the top like the side photo.
-      for (let i = 0; i < 5; i++) {
+      // Five spokes with an opening at the top like the side photo; the real wheel has six,
+      // one straight up and one straight down as in the studio photos.
+      for (let i = 0; i < spokes; i++) {
         const spoke = part(spokeGeometryShared, alloy, 0);
-        spoke.rotation.z = -Math.PI / 5 + i * Math.PI * 2 / 5;
+        spoke.rotation.z = spokes === 6 ? i * Math.PI / 3 : -Math.PI / 5 + i * Math.PI * 2 / 5;
       }
-      // Round cap with the three-ellipse badge.
-      part(capDrumGeometry, capAlloy, .010);
-      part(capFaceGeometry, capAlloy, .021);
+      // Domed cap with the raised three-ellipse badge.
+      part(capGeometry, capAlloy, 0);
       const badge = (geometry, z, sx, sy, y = 0) => {
         const mesh = part(geometry, badgeMat, z);
         mesh.position.y = y;
-        mesh.scale.set(sx, sy, .5);
+        mesh.scale.set(sx, sy, .55);
         return mesh;
       };
-      badge(badgeOuter, capFront + .0003, 1, .74);
-      badge(badgeHoriz, capFront + .0007, 1, .42, -.0015);
-      badge(badgeVert, capFront + .0007, .92, 1.55, .0015);
+      badge(badgeOuter, .0231, 1, .73);
+      badge(badgeHoriz, .02315, 1, .38, .0016);
+      badge(badgeVert, .02315, .92, 1.66, .0002);
       scene.add(rim);
     }
   }
