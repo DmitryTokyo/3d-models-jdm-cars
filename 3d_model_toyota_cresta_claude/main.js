@@ -26,7 +26,29 @@ function lerp(table, v) {
   return table.at(-1)[1];
 }
 
-const topAt = px => toY(lerp(TOP, px));
+// The polyline of the photo gives a crease at every point. Over the bonnet it is blurred
+// into one smooth curve; the cowl and the roof keep their measured shape.
+const SMOOTH_TO = 300, SMOOTH_FADE = 40, SIGMA = 22;
+const blurred = (() => {
+  const rows = [];
+  for (let px = 0; px <= 1000; px++) {
+    let sum = 0, weight = 0;
+    for (let d = -SIGMA * 3; d <= SIGMA * 3; d++) {
+      const w = Math.exp(-(d * d) / (2 * SIGMA * SIGMA));
+      sum += lerp(TOP, px + d) * w;
+      weight += w;
+    }
+    rows.push(sum / weight);
+  }
+  return rows;
+})();
+function topAt(px) {
+  const raw = lerp(TOP, px);
+  const k = Math.min(1, Math.max(0, (SMOOTH_TO + SMOOTH_FADE - px) / SMOOTH_FADE));
+  const i = Math.min(999, Math.max(0, Math.floor(px)));
+  const smooth = blurred[i] + (blurred[i + 1] - blurred[i]) * (px - i);
+  return toY(raw + (smooth - raw) * k);
+}
 function bottomAt(px) {
   let y = toY(lerp(BOTTOM, px));
   for (const wx of WHEELS) {
@@ -104,6 +126,24 @@ function bodyGeometry() {
   return geometry;
 }
 
+// Two meshes meet at the join. Each computed its own normals, so the light breaks there;
+// vertices at the same place get the same averaged normal.
+function weldNormals(a, b) {
+  const pa = a.attributes.position, na = a.attributes.normal;
+  const pb = b.attributes.position, nb = b.attributes.normal;
+  const seam = [];
+  for (let j = 0; j < pb.count; j++) if (Math.abs(pb.getX(j) - toX(NOSE)) < .004) seam.push(j);
+  const sum = new THREE.Vector3();
+  for (let i = 0; i < pa.count && pa.getX(i) < toX(NOSE) + 1e-4; i++) {
+    for (const j of seam) {
+      if (Math.hypot(pa.getY(i) - pb.getY(j), pa.getZ(i) - pb.getZ(j)) > .012) continue;
+      sum.set(na.getX(i) + nb.getX(j), na.getY(i) + nb.getY(j), na.getZ(i) + nb.getZ(j)).normalize();
+      na.setXYZ(i, sum.x, sum.y, sum.z);
+      nb.setXYZ(j, sum.x, sum.y, sum.z);
+    }
+  }
+}
+
 const canvas = document.getElementById('view');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -114,7 +154,8 @@ sun.position.set(-3, 5, 4);
 scene.add(sun);
 
 const paint = new THREE.MeshStandardMaterial({ color: 0x2f9c8f, metalness: .35, roughness: .38, side: THREE.DoubleSide });
-scene.add(new THREE.Mesh(bodyGeometry(), paint));
+const body = bodyGeometry();
+scene.add(new THREE.Mesh(body, paint));
 
 const rubber = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: .9 });
 const tire = new THREE.CylinderGeometry(TIRE_R / SIDE.scale, TIRE_R / SIDE.scale, .23, 48).rotateX(Math.PI / 2);
@@ -136,7 +177,8 @@ if (ITERATION >= 2) {
 }
 if (ITERATION === 3) {
   const { addFront } = await import('./front.js');
-  addFront({ scene, paint, toX, toY, halfWidth, section, join: NOSE });
+  const { shell } = addFront({ scene, paint, toX, toY, halfWidth, section, join: NOSE });
+  weldNormals(body, shell.geometry);
 }
 
 const grid = new THREE.GridHelper(10, 20, 0x55606d, 0x2c333c);

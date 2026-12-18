@@ -4,7 +4,7 @@ import * as THREE from 'three';
 const HALF = 390;                                             // photo pixels from the centre to the side
 const HEIGHT = [[278,.74],[338,.585],[437,.37],[515,.22]];    // row to metres, anchored on the side photo
 // Side profile: height in metres to the column of cresta-9 where the nose ends at the centre line.
-const PROFILE = [[.20,46],[.23,34],[.265,31],[.29,37],[.34,38],[.43,37],[.49,30],[.53,29],[.56,30],[.60,34],[.66,36],[.71,43],[.75,53],[.80,90],[.86,100]];
+const PROFILE = [[.20,46],[.23,34],[.265,31],[.29,37],[.34,38],[.43,37],[.49,30],[.53,29],[.56,30],[.60,34],[.66,36],[.71,43],[.75,53],[.775,75],[.8125,100],[.86,100]];
 const ROUNDNESS = 3.6;                                        // corner shape seen from above
 
 function lerp(table, v) {
@@ -285,4 +285,5 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, join }) {
   plate.position.copy(front);
   plate.rotation.y = -Math.PI / 2;
   scene.add(plate);
+  return { shell };
 }
