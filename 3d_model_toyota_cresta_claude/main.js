@@ -369,7 +369,7 @@ if (ITERATION >= 2) {
 }
 if (ITERATION >= 3) {
   const { addFront } = await import(ITERATION >= 4 ? './front4.js' : './front.js');
-  const front = addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pixel: x => x * SIDE.scale + SIDE.cx, join: NOSE, photoGrille: ITERATION >= 15, photoIntake: ITERATION >= 16, photoLip: ITERATION >= 17, noSeamCords: ITERATION >= 19, wideCorner: ITERATION >= 20, amberInside: ITERATION >= 21, fogUnit: ITERATION >= 22 });
+  const front = addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pixel: x => x * SIDE.scale + SIDE.cx, join: NOSE, photoGrille: ITERATION >= 15, photoIntake: ITERATION >= 16, photoLip: ITERATION >= 17, noSeamCords: ITERATION >= 19, wideCorner: ITERATION >= 20, amberInside: ITERATION >= 21, fogUnit: ITERATION >= 22, fogSpread: ITERATION >= 23 });
   weldNormals(body, [front.shell, ...front.strips].map(m => m.geometry));
   if (ITERATION >= 20) (await import('./hood.js')).addHoodGaps({ scene, front, join: NOSE, section, halfWidth, toX });
 }

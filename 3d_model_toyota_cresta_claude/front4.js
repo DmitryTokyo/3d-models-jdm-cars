@@ -117,7 +117,7 @@ function cutOpenings(geometry, outlines) {
   geometry.setIndex(kept);
 }
 
-export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pixel, join, photoGrille = false, photoIntake = false, photoLip = false, noSeamCords = false, wideCorner = false, amberInside = false, fogUnit = false }) {
+export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pixel, join, photoGrille = false, photoIntake = false, photoLip = false, noSeamCords = false, wideCorner = false, amberInside = false, fogUnit = false, fogSpread = false }) {
   const intake = photoIntake ? INTAKE_ROUND : INTAKE;
   const LAMP_AT = amberInside ? LAMP_SOFT : wideCorner ? LAMP_WIDE : LAMP;
   const { bottom, edge, crown } = section(join);
@@ -450,6 +450,12 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pi
   const fogReflector = material(0x858b91, .36, .9);
   const fogAmber = material(0xffffff, .3, 0, { map: diamonds(), emissive: 0x5a1c00, emissiveMap: diamonds(), vertexColors: true, transparent: true, depthWrite: false,
     opacity: .999 });   // below 1, so the photo switch in main.js keeps it transparent and the fade works
+  const fogSmear = material(0xffffff, .4, 0, { vertexColors: true, transparent: true, depthWrite: false, opacity: .999, emissive: 0x3a1200 });
+  // The layer fades out as the surface turns away from the camera.
+  fogSmear.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>',
+      'diffuseColor.a *= smoothstep(.6, .95, abs(dot(normal, normalize(vViewPosition))));\n#include <opaque_fragment>');
+  };
   function fogLamp(flip) {
     const at = points => flip(points);
     // Lower edge of the lamp at a column: the cut corner at the outer end, the slant at the inner end.
@@ -475,6 +481,19 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pi
       uv.setXY(i, (Math.abs(position.getZ(i)) + position.getX(i)) / .009, position.getY(i) / .009);
     }
     block.geometry.setAttribute('color', new THREE.Float32BufferAttribute(alpha, 4));
+    if (fogSpread) {
+      // From iteration 23: straight from the front the ribs of the glass smear the amber across the
+      // lamp, and it fades out towards the inner end. From the side the amber stays at the corner.
+      // A thin amber layer just behind the glass shows only where the lamp faces the camera.
+      const smear = patch(at(FOG), fogSmear, -FOG_DEPTH - .002, undefined, 120);
+      const { uv: su, position: sp } = smear.geometry.attributes;
+      const lo = Math.min(col(131), col(272)) + .05, hi = Math.max(col(131), col(272)) - .05, tint = [];
+      for (let i = 0; i < sp.count; i++) {
+        const fx = lo + (hi - lo) * su.getX(i), x = Math.min(fx, 1000 - fx);
+        tint.push(.93, .45, .1, .78 * (1 - smoothstep(150, 262, x)));
+      }
+      smear.geometry.setAttribute('color', new THREE.Float32BufferAttribute(tint, 4));
+    }
     patch(at(FOG), fogGlass, -FOG_DEPTH, (fx, fy) => [(Math.min(fx, 1000 - fx) - 131) / 141 * .7, 1 - (fy - 422) / 39], 120);
     bead(at(FOG), darkChrome, .004, -FOG_DEPTH + .001, true);
   }
