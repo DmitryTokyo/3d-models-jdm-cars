@@ -175,29 +175,82 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
     }
   }
 
-  // Six-spoke alloy wheels.
-  const radius = 42 / scale;
+  // Five-spoke alloy wheels as in the photo: a dished face that sits inside the tire bead,
+  // spokes that widen towards the rim and a round centre cap with the badge.
+  const R = 42 / scale;                       // rim radius, 0.211 m
+  const alloy = material(0x878c90, .42, .78);   // satin silver, not mirror chrome
+  const lipAlloy = material(0x999ea2, .34, .82);
+  const capAlloy = material(0x8d9296, .42, .78);
+  const barrel = material(0x585d61, .5, .7);
+  const rotorMat = material(0x3e4246, .55, .7);
+  const caliperMat = material(0x34373a, .65, .35);
+  const badgeMat = material(0x3f4347, .36, .8);
+  const empty = material(0x050607, .7, .1);
+
+  // One petal-shaped spoke pointing up, with a rounded bevel edge. The face tilts outwards
+  // so the rim reads as dished: deeper at the hub, proud at the lip.
+  const TILT = .11, DEPTH = .014, BEVEL = .0035;
+  const spokeOutline = new THREE.Shape();
+  spokeOutline.moveTo(.020, .060);
+  spokeOutline.quadraticCurveTo(.022, .095, .036, .130);
+  spokeOutline.quadraticCurveTo(.050, .166, .058, .194);
+  spokeOutline.quadraticCurveTo(.061, .206, .050, .207);
+  spokeOutline.lineTo(-.050, .207);
+  spokeOutline.quadraticCurveTo(-.061, .206, -.058, .194);
+  spokeOutline.quadraticCurveTo(-.050, .166, -.036, .130);
+  spokeOutline.quadraticCurveTo(-.022, .095, -.020, .060);
+  spokeOutline.closePath();
+  const spokeGeometry = new THREE.ExtrudeGeometry(spokeOutline, {
+    depth: DEPTH, bevelEnabled: true, bevelThickness: BEVEL, bevelSize: .0045, bevelSegments: 4, curveSegments: 16,
+  }).rotateX(TILT);
+  const SPOKE_Z = .0305 - (.208 * Math.sin(TILT) + (DEPTH + BEVEL) * Math.cos(TILT));
+
+  // Chamfered centre cap: a flat face, a bevelled edge and a short drum back to the spokes.
+  const capFaceGeometry = new THREE.CylinderGeometry(.080, .087, .011, 48).rotateX(Math.PI / 2);
+  const capDrumGeometry = new THREE.CylinderGeometry(.087, .087, .013, 48).rotateX(Math.PI / 2);
+
+  const lipGeometry = new THREE.TorusGeometry(R + .001, .010, 14, 72);
+  const barrelGeometry = new THREE.CylinderGeometry(R - .014, R - .014, .016, 56, 1, true).rotateX(Math.PI / 2);
+  const backGeometry = new THREE.CircleGeometry(R - .002, 56);
+  const rotorGeometry = new THREE.CircleGeometry(.132, 56);
+  const rotorHubGeometry = new THREE.CircleGeometry(.062, 40);
+  const caliperGeometry = new THREE.CapsuleGeometry(.021, .052, 6, 14);
+  const badgeOutline = new THREE.TorusGeometry(.0115, .0021, 8, 28);
+
   for (const px of wheels) {
     for (const side of [1, -1]) {
       const rim = new THREE.Group();
-      rim.position.set(toX(px), toY(wheelY), side * .856);
-      const part = (geometry, mat, z = 0) => {
+      rim.position.set(toX(px), toY(wheelY), side * .855);
+      rim.scale.z = side;                     // local +z points out of the car on both sides
+      const part = (geometry, mat, z) => {
         const mesh = new THREE.Mesh(geometry, mat);
-        mesh.position.z = side * z;
+        mesh.position.z = z;
         rim.add(mesh);
         return mesh;
       };
-      part(new THREE.CircleGeometry(radius, 48), black, .001);
-      part(new THREE.TorusGeometry(radius, .018, 12, 64), chrome, .004).scale.z = .3;
-      for (let i = 0; i < 6; i++) {
-        const spoke = new THREE.Group();
-        spoke.rotation.z = i * Math.PI / 3;
-        const bar = new THREE.Mesh(new THREE.BoxGeometry(.075, radius, .018), chrome);
-        bar.position.set(0, radius / 2, side * .01);
-        spoke.add(bar);
-        rim.add(spoke);
+      // Dark well behind the spokes, then the brake disc and caliper seen through the gaps.
+      part(backGeometry, empty, .003);
+      part(rotorGeometry, rotorMat, .0065);
+      part(rotorHubGeometry, rotorMat, .0085);
+      const caliper = part(caliperGeometry, caliperMat, .007);
+      caliper.scale.z = .55;
+      caliper.position.set(.101 * Math.cos(.31), .101 * Math.sin(.31), .007);
+      caliper.rotation.z = .31;
+      // Inner barrel wall and the bright outer lip.
+      part(barrelGeometry, barrel, .019);
+      const lip = part(lipGeometry, lipAlloy, .023);
+      lip.scale.z = .75;
+      // Five dished spokes, with an opening at the top like the photo.
+      for (let i = 0; i < 5; i++) {
+        const spoke = part(spokeGeometry, alloy, SPOKE_Z);
+        spoke.rotation.z = -Math.PI / 5 + i * Math.PI * 2 / 5;
       }
-      part(new THREE.CylinderGeometry(.06, .06, .03, 32).rotateX(Math.PI / 2), chrome, .02);
+      // Round cap with the badge.
+      part(capDrumGeometry, capAlloy, .0105);
+      part(capFaceGeometry, capAlloy, .020);
+      const badge = part(badgeOutline, badgeMat, .0257);
+      badge.scale.set(1, .66, .65);
+      part(badgeOutline, badgeMat, .0257).scale.set(.58, .95, .65);
       scene.add(rim);
     }
   }
