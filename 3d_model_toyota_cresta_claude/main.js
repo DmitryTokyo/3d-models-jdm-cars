@@ -230,7 +230,8 @@ const sun = new THREE.DirectionalLight(0xffffff, 2);
 sun.position.set(-3, 5, 4);
 scene.add(sun);
 
-const paint = new THREE.MeshStandardMaterial({ color: 0x2f9c8f, metalness: .35, roughness: .38, side: THREE.DoubleSide });
+// Physical, so iteration 18 can add a clear coat. With no coat it renders as the standard material.
+const paint = new THREE.MeshPhysicalMaterial({ color: 0x2f9c8f, metalness: .35, roughness: .38, side: THREE.DoubleSide });
 const body = bodyGeometry();
 scene.add(new THREE.Mesh(body, paint));
 
@@ -334,6 +335,22 @@ if (ITERATION >= 2) {
   scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
   scene.environmentIntensity = .7;
   sun.intensity = 1.2;
+  if (ITERATION >= 18) {
+    // Deep bottle-green mica under a glossy clear coat: near-black pine green in shadow, emerald
+    // jade where the light falls. Targets: shadow #0A1410, middle #132B21, glint #285642.
+    paint.color.set(0x05301f);
+    paint.metalness = .8;
+    paint.roughness = .4;                                     // the mica layer scatters the light
+    paint.clearcoat = 1;
+    paint.clearcoatRoughness = .04;                            // the coat on top stays a mirror
+    // A white room in the coat greys the whole body. The studio of the wheels is darker and has
+    // a few bright soft boxes: the paint stays deep and the coat shows sharp glints.
+    paint.userData.lacquer = true;
+    paint.envMapIntensity = 1;
+    paint.sheen = .25;
+    paint.sheenColor.set(0x1d6a4c);                            // jade lift on the lit edges
+    paint.sheenRoughness = .4;
+  }
   if (ITERATION >= 13) {
     // The lacquered wheels reflect a studio: a grey room with a few bright soft boxes, so the
     // clear coat shows sharp lamp highlights as on the wheel photos.
