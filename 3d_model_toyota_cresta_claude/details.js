@@ -43,7 +43,7 @@ function atHeight(table, py) {
   return pa + (pb - pa) * Math.min(1, Math.max(0, (py - a) / (b - a)));
 }
 
-export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, photoFace = false, lacquer = false, linerInBody = false, screenFrom = 325, screenReach = .9, wrapScreen = false, spokes = 5, flatSeams = false }) {
+export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, photoFace = false, lacquer = false, linerInBody = false, screenFrom = 325, screenReach = .9, wrapScreen = false, spokes = 5, flatSeams = false, sideLine = true }) {
   paint.color.set(0x123f38);
   paint.metalness = .65;
   paint.roughness = .32;
@@ -160,7 +160,9 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
       gapRibbon(scene, samples.map(([px, py]) => at(px, py)), normals);
     }
   }
-  for (const seam of SEAMS.filter((_, i) => fenderLine || i !== 2)) {
+  // From iteration 27 the line along the doors and behind the rear arch (SEAMS 3 and 4) is gone:
+  // the photos of the green and the white car have no gap or strip there.
+  for (const seam of SEAMS.filter((_, i) => (fenderLine || i !== 2) && (sideLine || i < 3))) {
     const points = front ? seam : seam.map(([px, py]) => [Math.max(px, 100), py]);
     if (flatSeams) gapLine(points);
     else line(points, black);
