@@ -25,3 +25,6 @@ photos/
 
 # Videos
 videos/
+
+# macOS
+.DS_Store
