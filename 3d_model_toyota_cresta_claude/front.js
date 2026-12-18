@@ -4,7 +4,7 @@ import * as THREE from 'three';
 const HALF = 390;                                             // photo pixels from the centre to the side
 const HEIGHT = [[278,.74],[338,.585],[437,.37],[515,.22]];    // row to metres, anchored on the side photo
 // Side profile: height in metres to the column of cresta-9 where the nose ends at the centre line.
-const PROFILE = [[.20,46],[.23,34],[.265,31],[.29,37],[.34,38],[.43,37],[.49,30],[.53,29],[.56,30],[.60,34],[.66,36],[.71,43],[.75,53],[.775,75],[.8125,100],[.86,100]];
+const PROFILE = [[.20,46],[.23,34],[.265,31],[.29,37],[.34,38],[.43,37],[.49,30],[.53,29],[.56,30],[.60,34],[.66,36],[.71,42],[.745,50],[.77,60],[.79,74],[.8125,100],[.86,100]];
 const ROUNDNESS = 3.6;                                        // corner shape seen from above
 
 function lerp(table, v) {
@@ -14,6 +14,29 @@ function lerp(table, v) {
     if (v <= b) return va + (vb - va) * (v - a) / (b - a);
   }
   return table.at(-1)[1];
+}
+
+// The polyline of the photo has a crease at every point. Above the lamps it is blurred into
+// one curve, so the bonnet rolls down to the lamps without a step; the lower parts keep their shape.
+const BLUR = .02;
+const PROFILE_STEP = .002;
+const SMOOTH_PROFILE = (() => {
+  const rows = [];
+  for (let y = 0; y <= 1; y += PROFILE_STEP) {
+    let sum = 0, weight = 0;
+    for (let d = -3 * BLUR; d <= 3 * BLUR; d += PROFILE_STEP) {
+      const w = Math.exp(-(d * d) / (2 * BLUR * BLUR));
+      sum += lerp(PROFILE, y + d) * w;
+      weight += w;
+    }
+    const k = Math.min(1, Math.max(0, (y - .58) / .08));
+    rows.push(lerp(PROFILE, y) + (sum / weight - lerp(PROFILE, y)) * k * k * (3 - 2 * k));
+  }
+  return rows;
+})();
+function profileAt(y) {
+  const t = Math.min(SMOOTH_PROFILE.length - 1.001, Math.max(0, y / PROFILE_STEP)), i = Math.floor(t);
+  return SMOOTH_PROFILE[i] + (SMOOTH_PROFILE[i + 1] - SMOOTH_PROFILE[i]) * (t - i);
 }
 
 // Openings of the bumper on the photo: fog lamp pocket and lip slot (left), central intake.
@@ -64,7 +87,7 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, join }) {
   // Point of the nose at side share s (-1..1) and height y, lifted off the surface.
   function nose(s, y, lift = 0) {
     const k = Math.min(1, Math.abs(s));
-    const depth = back - toX(lerp(PROFILE, y));
+    const depth = back - toX(profileAt(y));
     const x = back - depth * Math.pow(1 - k ** ROUNDNESS, 1 / ROUNDNESS);
     return new THREE.Vector3(x - lift * (1 - k ** 6 * .6), y, s * (width(y) + lift * k ** 4));
   }
