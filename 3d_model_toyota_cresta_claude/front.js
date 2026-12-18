@@ -2,11 +2,11 @@ import * as THREE from 'three';
 
 // The nose is measured on the front photo cresta-6: columns fx and rows fy.
 const HALF = 390;                                             // photo pixels from the centre to the side
-const HEIGHT = [[278,.74],[338,.585],[437,.37],[515,.22]];    // row to metres, anchored on the side photo
+const HEIGHT = [[278,.715],[338,.585],[437,.37],[515,.22]];    // row to metres, anchored on the side photo
 // Side profile of the lower nose: height in metres to the column of cresta-9. Above it the
 // profile continues the bonnet line of the body, so the two meet without a step.
-const LOWER = [[.20,46],[.23,34],[.265,31],[.29,37],[.34,38],[.43,37],[.49,30],[.53,29],[.56,30],[.60,34],[.66,36]];
-const ROUNDNESS = 3.6;                                        // corner shape seen from above
+const LOWER = [[.20,46],[.23,34],[.265,31],[.29,37],[.34,38],[.43,37],[.49,30],[.53,29],[.565,30],[.585,41],[.60,44],[.68,45]];
+const ROUNDNESS = 2.8;                                        // corner shape seen from above
 
 function smoothstep(a, b, v) {
   const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
@@ -245,8 +245,8 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pi
     patch(ordered, glass, .004, (fx, fy) => [(flip(fx) - 126) / 206, 1 - (fy - 279) / 62]);
     const side = [[127,295],[143,305],[143,320],[129,332]];
     patch(side.map(([x, y]) => [flip(x), y]), marker, .007);
-    bead([[flip(169),280],[flip(171),339]], darkChrome, .0035, .006);
-    bead(ordered, darkChrome, .008, .008, true);
+    bead([[flip(169),280],[flip(171),339]], silver, .002, .006);
+    bead(ordered, darkChrome, .0025, .006, true);
   }
 
   const mirror = points => points.map(([x, y]) => [1000 - x, y]).reverse();
@@ -254,17 +254,17 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pi
   lamp(true);
 
   // Grille: a trapezoid, wider at the bottom. Its sides are also the inner edges of the lamps.
-  const grille = [[333,284],[667,284],[676,330],[673,340],[662,344],[338,344],[327,340],[324,330]];
+  const grille = [[333,284],[667,284],[676,330],[673,332],[662,335],[338,335],[327,332],[324,330]];
   patch(grille, black, .004);
   for (const fy of [294,303,312,321,330]) {
     const side = 337 - (fy - 284) * 9 / 46;
     bead([[side,fy],[1000 - side,fy]], darkChrome, .0042, .01);
   }
-  for (let fx = 362; fx < 660; fx += 27) bead([[fx,288],[fx,342]], black, .002, .008);
+  for (let fx = 362; fx < 660; fx += 27) bead([[fx,288],[fx,333]], black, .002, .008);
   bead(grille, chrome, .009, .012, true);
-  patch([[489,292],[515,292],[514,328],[502,340],[490,328]], black, .02);
-  bead([[489,292],[515,292],[514,328],[502,340],[490,328]], chrome, .004, .022, true);
-  bead([[495,303],[502,326],[509,303]], gold, .006, .026);
+  patch([[490,292],[514,292],[513,314],[502,325],[491,314]], black, .02);
+  bead([[490,292],[514,292],[513,314],[502,325],[491,314]], chrome, .004, .022, true);
+  bead([[495,300],[502,317],[509,300]], gold, .006, .026);
 
   // Bumper: seam under the lamps, lower intake with two bars, lip and plate.
   bead([[114,349],[200,348],[330,353],[672,353],[800,348],[886,349]], black, .004, .002);
