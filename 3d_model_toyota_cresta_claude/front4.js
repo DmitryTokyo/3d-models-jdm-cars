@@ -49,10 +49,16 @@ function makeProfile(points) {
 const POCKET = [[127,418],[276,421],[268,452],[240,465],[150,461],[130,448]];
 const SLOT = [[148,485],[170,491],[258,492],[240,512],[176,512]];
 const INTAKE = [[301,419],[699,419],[690,452],[668,470],[332,470],[310,452]];
+// The same intake measured closer on cresta-6: straight top, outer ends that curve down and in.
+const ROUND_LEFT = [[300,423],[301,430],[305,441],[310,451],[316,459],[323,465],[333,468]];
+const INTAKE_ROUND = [[304,420], [696,420], ...ROUND_LEFT.map(([x, y]) => [1000 - x, y]), ...ROUND_LEFT.slice().reverse()];
 const flipped = outline => outline.map(([x, y]) => [1000 - x, y]).reverse();
 
 // Outline of the left headlight opening on the photo.
 const LAMP = [[126,282],[160,279],[332,284],[323,340],[170,339],[128,336]];
+
+// Grille: a trapezoid, wider at the bottom. Its sides are also the inner edges of the lamps.
+const GRILLE = [[333,284],[667,284],[676,330],[673,332],[662,335],[338,335],[327,332],[324,330]];
 
 function inside(x, y, outline) {
   let odd = false;
@@ -84,7 +90,8 @@ function cutOpenings(geometry, outlines) {
   geometry.setIndex(kept);
 }
 
-export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pixel, join }) {
+export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pixel, join, photoGrille = false, photoIntake = false, photoLip = false }) {
+  const intake = photoIntake ? INTAKE_ROUND : INTAKE;
   const { bottom, edge, crown } = section(join);
   const back = toX(join);
   const width = (y, x = back) => halfWidth(pixel(x), Math.min(y, edge));
@@ -136,12 +143,25 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pi
   // Painted shell. It ends in the same crowned ring as the body.
   const topAtShare = s => edge + crown * Math.sqrt(Math.max(0, 1 - s * s));
   const share = u => Math.sin((u - .5) * Math.PI);            // dense near the corners
-  const shell = surface((u, v) => nose(share(u), bottom + (topAtShare(share(u)) - bottom) * v), nosePaint, 260, 150);
+  // Bottom edge of the lip on cresta-6: under the side slots it hangs about 4 px lower than in the
+  // middle. Past the inner end of each slot it curves up to the straight middle part, and at the
+  // outer end it rolls up into the side of the body.
+  const LIP_DROP = .013;
+  const bottomAtShare = s => {
+    if (!photoLip) return bottom;
+    const d = Math.abs(s) * HALF;                              // photo pixels from the centre
+    return bottom - LIP_DROP * smoothstep(218, 240, d) * (1 - smoothstep(362, 388, d));
+  };
+  const shell = surface((u, v) => {
+    const s = share(u), low = bottomAtShare(s);
+    return nose(s, low + (topAtShare(s) - low) * v);
+  }, nosePaint, 260, 150);
   shell.geometry.userData.half = width;
-  cutOpenings(shell.geometry, [LAMP, flipped(LAMP), POCKET, flipped(POCKET), SLOT, flipped(SLOT), INTAKE]);
-  const strips = [() => bottom, topAtShare].map(y => surface((u, v) => {
-    const s = share(u), p = nose(s, y(s));
-    return p.setX(p.x + (back - p.x) * v);
+  cutOpenings(shell.geometry, [LAMP, flipped(LAMP), POCKET, flipped(POCKET), SLOT, flipped(SLOT), intake, ...photoGrille ? [GRILLE] : []]);
+  // The bottom strip climbs from the lip edge back to the floor of the body, so no step shows.
+  const strips = [[bottomAtShare, () => bottom], [topAtShare, topAtShare]].map(([front, rear]) => surface((u, v) => {
+    const s = share(u), p = nose(s, front(s));
+    return p.set(p.x + (back - p.x) * v, p.y + (rear(s) - p.y) * v, p.z);
   }, nosePaint, 260, 4));
 
   // Filled outline in photo pixels, wrapped onto the nose.
@@ -253,34 +273,74 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pi
   lamp(false);
   lamp(true);
 
-  // Grille: a trapezoid, wider at the bottom. Its sides are also the inner edges of the lamps.
-  const grille = [[333,284],[667,284],[676,330],[673,332],[662,335],[338,335],[327,332],[324,330]];
-  patch(grille, black, .004);
-  for (const fy of [294,303,312,321,330]) {
-    const side = 337 - (fy - 284) * 9 / 46;
-    bead([[side,fy],[1000 - side,fy]], darkChrome, .0042, .01);
+  const grille = GRILLE;
+  const sideAt = fy => 337 - (fy - 284) * 9 / 46;            // left inner edge of the frame at a row
+  if (photoGrille) {
+    // Measured on cresta-6: five flat slats of matte grey plastic, 4 px high, every 8.5 px.
+    // Behind them a deep black recess. Three thin posts in each half lean towards the centre
+    // at the bottom. A black plaque under the badge spans the full height; the slats end at it.
+    const RECESS = -.018;
+    const slat = material(0x34373b, .6);
+    const hole = material(0x000000, 1);                        // no highlight: the recess reads as a hole
+    patch(grille, hole, RECESS);
+    grille.forEach(([ax, ay], i) => {
+      const [bx, by] = grille[(i + 1) % grille.length];
+      surface((u, v) => nose(shareAt(ax + (bx - ax) * u), heightAt(ay + (by - ay) * u), RECESS * v), hole, 40, 4);
+    });
+    for (const fy of [297.5, 306, 314.5, 323, 331.5]) {
+      const top = fy - 2, low = fy + 2;
+      for (const [from, to] of [[sideAt(fy), 488], [516, 1000 - sideAt(fy)]]) {
+        patch([[from, top], [to, top], [to, low], [from, low]], slat, .004);
+        // Top and bottom faces from the recess to the front: the top one catches the light.
+        for (const edge of [top, low]) surface((u, v) => nose(shareAt(from + (to - from) * u), heightAt(edge), RECESS + (.004 - RECESS) * v), slat, 40, 2);
+      }
+    }
+    for (const fx of [360.5, 407.5, 454.5]) {
+      for (const x of [fx, 1000 - fx]) {
+        const lean = x < 500 ? 9 : -9;
+        bead([[x, 289], [x + lean, 335]], slat, .0017, -.004);
+      }
+    }
+    bead(grille, chrome, .009, .012, true);
+    const plaque = [[490,287],[514,287],[514,303],[511,324],[506,332],[498,332],[493,324],[490,303]];
+    patch(plaque, material(0x141619, .45), .008);
+    bead(plaque, darkChrome, .0025, .01, true);
+    bead([[495,300],[502,317],[509,300]], gold, .006, .016);
+  } else {
+    patch(grille, black, .004);
+    for (const fy of [294,303,312,321,330]) {
+      const side = sideAt(fy);
+      bead([[side,fy],[1000 - side,fy]], darkChrome, .0042, .01);
+    }
+    for (let fx = 362; fx < 660; fx += 27) bead([[fx,288],[fx,333]], black, .002, .008);
+    bead(grille, chrome, .009, .012, true);
+    patch([[490,292],[514,292],[513,314],[502,325],[491,314]], black, .02);
+    bead([[490,292],[514,292],[513,314],[502,325],[491,314]], chrome, .004, .022, true);
+    bead([[495,300],[502,317],[509,300]], gold, .006, .026);
   }
-  for (let fx = 362; fx < 660; fx += 27) bead([[fx,288],[fx,333]], black, .002, .008);
-  bead(grille, chrome, .009, .012, true);
-  patch([[490,292],[514,292],[513,314],[502,325],[491,314]], black, .02);
-  bead([[490,292],[514,292],[513,314],[502,325],[491,314]], chrome, .004, .022, true);
-  bead([[495,300],[502,317],[509,300]], gold, .006, .026);
 
   // Bumper: seam under the lamps, lower intake with two bars, lip and plate.
   bead([[114,349],[200,348],[330,353],[672,353],[800,348],[886,349]], black, .004, .002);
   // A real hole: dark floor, side walls and a painted rounded rim.
-  function opening(outline, depth) {
-    patch(outline, black, -depth);
+  function opening(outline, depth, floor = black) {
+    patch(outline, floor, -depth);
     outline.forEach(([ax, ay], i) => {
       const [bx, by] = outline[(i + 1) % outline.length];
-      surface((u, v) => nose(shareAt(ax + (bx - ax) * u), heightAt(ay + (by - ay) * u), -depth * v), black, 60, 6);
+      surface((u, v) => nose(shareAt(ax + (bx - ax) * u), heightAt(ay + (by - ay) * u), -depth * v), floor, 60, 6);
     });
     bead(outline, paint, .009, -.003, true);
   }
 
-  opening(INTAKE, .1);
-  for (const fy of [437,453]) bead([[312,fy],[688,fy]], darkChrome, .0065, -.022);
-  for (const fx of [356,399,601,644]) bead([[fx,422],[fx,468]], darkChrome, .0035, -.035);
+  opening(intake, .1, photoIntake ? material(0x000000, 1) : black);   // the photo shows no highlight inside
+  if (photoIntake) {
+    // One round bar across the middle and one thin post in each half, behind the bar. They are
+    // plastic in the body colour: silver on cresta-6, black on a black car.
+    bead([[311,445.5],[689,445.5]], paint, .0058, -.014);
+    for (const fx of [382, 618]) bead([[fx,421],[fx,468]], paint, .0024, -.024);
+  } else {
+    for (const fy of [437,453]) bead([[312,fy],[688,fy]], darkChrome, .0065, -.022);
+    for (const fx of [356,399,601,644]) bead([[fx,422],[fx,468]], darkChrome, .0035, -.035);
+  }
 
   for (const flip of [p => p, flipped]) {
     opening(flip(POCKET), .085);
