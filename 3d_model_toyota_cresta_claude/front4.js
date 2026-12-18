@@ -117,7 +117,7 @@ function cutOpenings(geometry, outlines) {
   geometry.setIndex(kept);
 }
 
-export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pixel, join, photoGrille = false, photoIntake = false, photoLip = false, noSeamCords = false, wideCorner = false, amberInside = false }) {
+export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pixel, join, photoGrille = false, photoIntake = false, photoLip = false, noSeamCords = false, wideCorner = false, amberInside = false, fogUnit = false }) {
   const intake = photoIntake ? INTAKE_ROUND : INTAKE;
   const LAMP_AT = amberInside ? LAMP_SOFT : wideCorner ? LAMP_WIDE : LAMP;
   const { bottom, edge, crown } = section(join);
@@ -438,9 +438,46 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pi
     for (const fx of [356,399,601,644]) bead([[fx,422],[fx,468]], darkChrome, .0035, -.035);
   }
 
+  // From iteration 22 the bumper lamp fills its pocket, as on the loose lamps and the silver car:
+  // clear ribbed glass over a white reflector at the outer end, an amber block with diamond facets
+  // under the same glass towards the centre, and a narrow white strip at the slanted inner end.
+  // The unit sits deeper in the bumper and lower than the headlamp, so all its parts are a little
+  // darker than those of the headlamp; the glass itself is the same.
+  const FOG = [[131,422],[272,424.5],[265,450],[239,461],[151,457],[133,446]];
+  const FOG_DEPTH = .02;
+  const fogGlass = material(0xaeb4ba, .05, 0, { map: glassTexture(true), transparent: true, opacity: .9, clearcoat: 1, depthWrite: false });
+  const fogHousing = material(0x5a5f64, .5, .8);
+  const fogReflector = material(0x858b91, .36, .9);
+  const fogInner = material(0xb7b9b8, .5, .3);
+  const fogAmber = material(0xffffff, .3, 0, { map: diamonds(), emissive: 0x5a1c00, emissiveMap: diamonds() });
+  function fogLamp(flip) {
+    const at = points => flip(points);
+    // Lower edge of the lamp at a column: the cut corner at the outer end, the slant at the inner end.
+    const lowAt = fx => fx < 151 ? 446 + (fx - 133) * 11 / 18 : fx < 239 ? 457 + (fx - 151) * 4 / 88 : 461 - (fx - 239) * 11 / 26;
+    const col = fx => flip([[fx, 0]])[0][0];
+    patch(at(FOG), fogHousing, -.075, undefined, 120);
+    // Outer section: a reflector trough, deepest in the middle, with a flat rim.
+    surface((u, v) => {
+      const fx = 136 + (203 - 136) * u, a = u * 2 - 1, b = v * 2 - 1;
+      const top = 426, low = lowAt(fx) - 3;
+      return nose(shareAt(col(fx)), heightAt(low + (top - low) * v), -.03 - .035 * Math.sqrt(Math.max(0, (1 - a ** 4) * (1 - b ** 4))));
+    }, fogReflector, 50, 16);
+    // Two short ribs inside the reflector hold the bulb shield.
+    bead(at([[170,432],[170,450]]), fogHousing, .002, -.05);
+    // Amber block and the white strip at the inner end, just under the glass.
+    const block = patch(at([[208,426.5],[258,427.5],[254,447.5],[238,456],[208,456]]), fogAmber, -.028, undefined, 50);
+    const { position, uv } = block.geometry.attributes;
+    for (let i = 0; i < position.count; i++) uv.setXY(i, (Math.abs(position.getZ(i)) + position.getX(i)) / .009, position.getY(i) / .009);
+    patch(at([[260,427.5],[270,426],[263,450],[240,459],[255,449]]), fogInner, -.03, undefined, 20);
+    bead(at([[205,426],[205,456]]), darkChrome, .0022, -.024);
+    patch(at(FOG), fogGlass, -FOG_DEPTH, (fx, fy) => [(Math.min(fx, 1000 - fx) - 131) / 141 * .7, 1 - (fy - 422) / 39], 120);
+    bead(at(FOG), darkChrome, .004, -FOG_DEPTH + .001, true);
+  }
+
   for (const flip of [p => p, flipped]) {
     opening(flip(POCKET), .085);
     opening(flip(SLOT), .055);
+    if (fogUnit) { fogLamp(flip); continue; }
     // The fog lamp sits inside its pocket; the hole next to it stays open.
     const fog = flip([[131,422],[226,424],[224,456],[153,455],[135,444]]);
     patch(fog, material(0x8a6a45, .08, .7), -.022);
