@@ -56,6 +56,10 @@ const flipped = outline => outline.map(([x, y]) => [1000 - x, y]).reverse();
 
 // Outline of the left headlight opening on the photo.
 const LAMP = [[126,282],[160,279],[332,284],[323,340],[170,339],[128,336]];
+// From iteration 20 the corner lamp wraps round onto the wing as on the side photo cresta-9 and on
+// cresta-3: its side part reaches column 94 at the top and 85 at the bottom. Near the side the
+// nose compresses many centimetres into a few columns of the front photo, so these are 110-114.
+const LAMP_WIDE = [[110,282],[160,279],[332,284],[323,340],[170,339],[113.5,337]];
 
 // Grille: a trapezoid, wider at the bottom. Its sides are also the inner edges of the lamps.
 const GRILLE = [[333,284],[667,284],[676,330],[673,332],[662,335],[338,335],[327,332],[324,330]];
@@ -90,8 +94,9 @@ function cutOpenings(geometry, outlines) {
   geometry.setIndex(kept);
 }
 
-export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pixel, join, photoGrille = false, photoIntake = false, photoLip = false, noSeamCords = false }) {
+export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pixel, join, photoGrille = false, photoIntake = false, photoLip = false, noSeamCords = false, wideCorner = false }) {
   const intake = photoIntake ? INTAKE_ROUND : INTAKE;
+  const LAMP_AT = wideCorner ? LAMP_WIDE : LAMP;
   const { bottom, edge, crown } = section(join);
   const back = toX(join);
   const width = (y, x = back) => halfWidth(pixel(x), Math.min(y, edge));
@@ -157,7 +162,7 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pi
     return nose(s, low + (topAtShare(s) - low) * v);
   }, nosePaint, 260, 150);
   shell.geometry.userData.half = width;
-  cutOpenings(shell.geometry, [LAMP, flipped(LAMP), POCKET, flipped(POCKET), SLOT, flipped(SLOT), intake, ...photoGrille ? [GRILLE] : []]);
+  cutOpenings(shell.geometry, [LAMP_AT, flipped(LAMP_AT), POCKET, flipped(POCKET), SLOT, flipped(SLOT), intake, ...photoGrille ? [GRILLE] : []]);
   // The bottom strip climbs from the lip edge back to the floor of the body, so no step shows.
   const strips = [[bottomAtShare, () => bottom], [topAtShare, topAtShare]].map(([front, rear]) => surface((u, v) => {
     const s = share(u), p = nose(s, front(s));
@@ -165,7 +170,7 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pi
   }, nosePaint, 260, 4));
 
   // Filled outline in photo pixels, wrapped onto the nose.
-  function patch(outline, mat, lift, uvOf) {
+  function patch(outline, mat, lift, uvOf, nu = 60) {
     const xs = outline.map(p => p[0]);
     const from = Math.min(...xs) + .05, to = Math.max(...xs) - .05;
     const photo = [];
@@ -180,7 +185,7 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pi
       const fy = low + (high - low) * v;
       photo.push([fx, fy]);
       return nose(shareAt(fx), heightAt(fy), lift);
-    }, mat, 60, 10);
+    }, mat, nu, 10);
     if (uvOf) photo.forEach(([fx, fy], i) => mesh.geometry.attributes.uv.setXY(i, ...uvOf(fx, fy)));
   }
 
@@ -248,23 +253,26 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pi
 
   function lamp(mirrored) {
     const flip = x => mirrored ? 1000 - x : x;
-    const outline = LAMP.map(([x, y]) => [flip(x), y]);
+    const outline = LAMP_AT.map(([x, y]) => [flip(x), y]);
+    const outer = LAMP_AT[0][0];
     const ordered = mirrored ? outline.slice().reverse() : outline;
     // Housing: back wall and side walls down to it.
-    patch(ordered, housing, -DEPTH);
-    LAMP.forEach(([ax, ay], i) => {
-      const [bx, by] = LAMP[(i + 1) % LAMP.length];
+    patch(ordered, housing, -DEPTH, undefined, 200);
+    LAMP_AT.forEach(([ax, ay], i) => {
+      const [bx, by] = LAMP_AT[(i + 1) % LAMP_AT.length];
       surface((u, v) => nose(shareAt(flip(ax + (bx - ax) * u)), heightAt(ay + (by - ay) * u), -DEPTH * v), housing, 40, 4);
     });
 
     // The corner lamp is a separate unit. The main lamp has one chrome reflector;
     // the blue lies deep in it and fades into the chrome.
-    bowl(flip, 130, 168, silver);
+    bowl(flip, outer + 4, 168, silver);
     bowl(flip, 173, 328, chromeBlue, [199, 256]);
 
-    patch(ordered, glass, .004, (fx, fy) => [(flip(fx) - 126) / 206, 1 - (fy - 279) / 62]);
+    patch(ordered, glass, .004, (fx, fy) => [(flip(fx) - outer) / (332 - outer), 1 - (fy - 279) / 62], 200);
     const side = [[127,295],[143,305],[143,320],[129,332]];
     patch(side.map(([x, y]) => [flip(x), y]), marker, .007);
+    // On the wing the amber reflector is a slanted stripe at the rear of the corner lamp.
+    if (wideCorner) patch([[111,286],[115,286],[120,321],[116.5,321]].map(([x, y]) => [flip(x), y]), marker, .006, undefined, 30);
     bead([[flip(169),280],[flip(171),339]], silver, .002, .006);
     bead(ordered, darkChrome, .0025, .006, true);
   }
@@ -387,5 +395,5 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pi
   plate.position.copy(front);
   plate.rotation.y = -Math.PI / 2;
   scene.add(plate);
-  return { shell, strips };
+  return { shell, strips, nose, shareAt, heightAt, topAtShare };
 }

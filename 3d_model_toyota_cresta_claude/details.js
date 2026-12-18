@@ -42,7 +42,7 @@ function atHeight(table, py) {
   return pa + (pb - pa) * Math.min(1, Math.max(0, (py - a) / (b - a)));
 }
 
-export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, photoFace = false, lacquer = false, linerInBody = false, spokes = 5 }) {
+export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, photoFace = false, lacquer = false, linerInBody = false, screenFrom = 325, screenReach = .9, wrapScreen = false, spokes = 5 }) {
   paint.color.set(0x123f38);
   paint.metalness = .65;
   paint.roughness = .32;
@@ -71,10 +71,11 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
   }
 
   // Windscreen and rear window lie on the crowned top of the body.
-  function onTop(from, to) {
+  // `reach` is the share of the half-width the glass covers; the rest is the painted pillar.
+  function onTop(from, to, reach = .9) {
     scene.add(surface((u, v) => {
       const px = from + (to - from) * u;
-      const t = (v * 2 - 1) * (.9 - .05 * Math.abs(u * 2 - 1));
+      const t = (v * 2 - 1) * (reach - .05 * Math.abs(u * 2 - 1));
       const { edge, crown } = section(px);
       return [toX(px), edge + crown * Math.sqrt(1 - t * t) + .007, halfWidth(px, edge) * t];
     }, glass, 60, 24));
@@ -118,7 +119,25 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
   onSides(FRONT_WINDOW, glass);
   onSides(REAR_WINDOW, glass);
   onSides(B_PILLAR, black, .007);
-  onTop(325, 440);
+  // From iteration 20 the glass starts at the rear edge of the bonnet and reaches almost to the
+  // side: on the front photo of the white car the windscreen pillars are thin and barely show.
+  onTop(screenFrom, 440, screenReach);
+  if (wrapScreen) {
+    // The windscreen also wraps down the sides of the cabin to a thin pillar just in front of the
+    // side window, so from the front the pillars barely show. The pillar is the strip between the
+    // front edge of the side window and a line 7 px ahead of it.
+    const [[x0, y0], , , [x1, y1]] = FRONT_WINDOW;
+    const lineAt = px => y0 + (y1 - y0) * (px - (x0 - 7)) / (x1 - x0);   // py of the pillar line
+    for (const z of [1, -1]) {
+      scene.add(surface((u, v) => {
+        const px = screenFrom + (x1 - 7 - screenFrom) * u;
+        const { edge } = section(px);
+        const low = Math.min(edge, Math.max(toY(y0), toY(lineAt(px))));
+        const y = low + (edge - low) * v;
+        return [toX(px), y, z * (halfWidth(px, y) + .007)];
+      }, glass, 60, 8));
+    }
+  }
   onTop(704, 810);
   for (const window of [FRONT_WINDOW, REAR_WINDOW]) line([...window, window[0]], chrome);
   for (const seam of SEAMS.filter((_, i) => fenderLine || i !== 2)) line(front ? seam : seam.map(([px, py]) => [Math.max(px, 100), py]), black);

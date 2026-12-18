@@ -330,7 +330,7 @@ if (ITERATION >= 6) {
 
 if (ITERATION >= 2) {
   const { addDetails } = await import('./details.js');
-  addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2, fenderLine: ITERATION < 4, wheelWell: ITERATION >= 4, rimInside: ITERATION >= 5, valve: ITERATION >= 6, brakes: ITERATION >= 8, realBrakes: ITERATION >= 9, broadSpokes: ITERATION >= 10, domedFace: ITERATION >= 11, photoFace: ITERATION >= 12, lacquer: ITERATION >= 13, linerInBody: ITERATION >= 14, spokes: ITERATION >= 8 ? 6 : 5 });
+  addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2, fenderLine: ITERATION < 4, wheelWell: ITERATION >= 4, rimInside: ITERATION >= 5, valve: ITERATION >= 6, brakes: ITERATION >= 8, realBrakes: ITERATION >= 9, broadSpokes: ITERATION >= 10, domedFace: ITERATION >= 11, photoFace: ITERATION >= 12, lacquer: ITERATION >= 13, linerInBody: ITERATION >= 14, screenFrom: ITERATION >= 20 ? 314 : 325, screenReach: ITERATION >= 20 ? 1 : .9, wrapScreen: ITERATION >= 20, spokes: ITERATION >= 8 ? 6 : 5 });
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
   scene.environmentIntensity = .7;
@@ -369,8 +369,9 @@ if (ITERATION >= 2) {
 }
 if (ITERATION >= 3) {
   const { addFront } = await import(ITERATION >= 4 ? './front4.js' : './front.js');
-  const { shell, strips } = addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pixel: x => x * SIDE.scale + SIDE.cx, join: NOSE, photoGrille: ITERATION >= 15, photoIntake: ITERATION >= 16, photoLip: ITERATION >= 17, noSeamCords: ITERATION >= 19 });
-  weldNormals(body, [shell, ...strips].map(m => m.geometry));
+  const front = addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pixel: x => x * SIDE.scale + SIDE.cx, join: NOSE, photoGrille: ITERATION >= 15, photoIntake: ITERATION >= 16, photoLip: ITERATION >= 17, noSeamCords: ITERATION >= 19, wideCorner: ITERATION >= 20 });
+  weldNormals(body, [front.shell, ...front.strips].map(m => m.geometry));
+  if (ITERATION >= 20) (await import('./hood.js')).addHoodGaps({ scene, front, join: NOSE, section, halfWidth, toX });
 }
 
 const grid = new THREE.GridHelper(10, 20, 0x55606d, 0x2c333c);
@@ -524,7 +525,20 @@ copy?.addEventListener('click', async () => {
   copy.textContent = 'Скопировано';
   setTimeout(() => { copy.textContent = 'Копировать ракурс'; }, 1500);
 });
-renderer.setAnimationLoop(() => {
+// The scene only changes when the camera moves, the view changes or the canvas is resized, so
+// it is drawn on demand. A drawing loop at the full frame rate kept the GPU busy all the time.
+// While the damping of the controls settles, update() fires 'change' and asks for the next frame.
+let frame = 0;
+function draw() {
+  frame = 0;
   controls.update();
   renderer.render(scene, VIEWS[view] && !(ITERATION >= 3 && view === 'front') ? flat : perspective);
-});
+}
+function requestDraw() {
+  if (!frame) frame = requestAnimationFrame(draw);
+}
+controls.addEventListener('change', requestDraw);
+for (const b of document.querySelectorAll('button[data-view]')) b.addEventListener('click', requestDraw);
+compare.addEventListener('change', requestDraw);
+new ResizeObserver(requestDraw).observe(canvas);
+requestDraw();
