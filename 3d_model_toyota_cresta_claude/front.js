@@ -4,7 +4,7 @@ import * as THREE from 'three';
 const HALF = 390;                                             // photo pixels from the centre to the side
 const HEIGHT = [[278,.74],[338,.585],[437,.37],[515,.22]];    // row to metres, anchored on the side photo
 // Side profile: height in metres to the column of cresta-9 where the nose ends at the centre line.
-const PROFILE = [[.20,46],[.23,36],[.30,30],[.56,30],[.60,34],[.66,36],[.71,43],[.75,53],[.80,90],[.86,100]];
+const PROFILE = [[.20,46],[.23,34],[.265,31],[.29,37],[.34,38],[.43,37],[.49,30],[.53,29],[.56,30],[.60,34],[.66,36],[.71,43],[.75,53],[.80,90],[.86,100]];
 const ROUNDNESS = 3.6;                                        // corner shape seen from above
 
 function lerp(table, v) {
@@ -15,6 +15,12 @@ function lerp(table, v) {
   }
   return table.at(-1)[1];
 }
+
+// Openings of the bumper on the photo: fog lamp pocket and lip slot (left), central intake.
+const POCKET = [[127,418],[276,421],[268,452],[240,465],[150,461],[130,448]];
+const SLOT = [[148,485],[170,491],[258,492],[240,512],[176,512]];
+const INTAKE = [[301,419],[699,419],[690,452],[668,470],[332,470],[310,452]];
+const flipped = outline => outline.map(([x, y]) => [1000 - x, y]).reverse();
 
 // Outline of the left headlight opening on the photo.
 const LAMP = [[126,282],[160,279],[332,284],[323,340],[170,339],[128,336]];
@@ -90,7 +96,7 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, join }) {
   const share = u => Math.sin((u - .5) * Math.PI);            // dense near the corners
   const shell = surface((u, v) => nose(share(u), bottom + (topAtShare(share(u)) - bottom) * v), paint, 260, 150);
   shell.geometry.userData.half = width;
-  cutOpenings(shell.geometry, [LAMP, LAMP.map(([x, y]) => [1000 - x, y])]);
+  cutOpenings(shell.geometry, [LAMP, flipped(LAMP), POCKET, flipped(POCKET), SLOT, flipped(SLOT), INTAKE]);
   for (const y of [() => bottom, topAtShare]) {
     surface((u, v) => {
       const s = share(u), p = nose(s, y(s));
@@ -207,15 +213,6 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, join }) {
   lamp(false);
   lamp(true);
 
-  for (const flip of [p => p, mirror]) {
-    // Fog lamp in its pocket and the slot in the lip.
-    patch(flip([[128,421],[232,423],[230,463],[150,460],[130,448]]), black, .004);
-    patch(flip([[135,426],[222,428],[220,455],[152,453],[137,444]]), material(0x8a6a45, .08, .7), .01);
-    for (let fx = 146; fx < 218; fx += 8) bead(flip([[fx,428],[fx,452]]), darkChrome, .0018, .012);
-    bead(flip([[135,426],[222,428],[220,455],[152,453],[137,444]]), darkChrome, .006, .012, true);
-    patch(flip([[164,493],[250,495],[240,508],[185,507]]), black, .02);
-  }
-
   // Grille: a trapezoid, wider at the bottom. Its sides are also the inner edges of the lamps.
   const grille = [[333,284],[667,284],[676,330],[673,340],[662,344],[338,344],[327,340],[324,330]];
   patch(grille, black, .004);
@@ -231,13 +228,34 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, join }) {
 
   // Bumper: seam under the lamps, lower intake with two bars, lip and plate.
   bead([[114,349],[200,348],[330,353],[672,353],[800,348],[886,349]], black, .004, .002);
-  const intake = [[303,422],[698,422],[690,455],[668,468],[334,468],[312,455]];
-  patch(intake, black, .004);
-  for (const fy of [439,452]) bead([[312,fy],[690,fy]], darkChrome, .0065, .012);
-  for (const fx of [356,399,601,644]) bead([[fx,425],[fx,465]], darkChrome, .003, .009);
-  bead(intake, paint, .012, .006, true);
-  patch([[120,478],[180,486],[420,482],[580,482],[820,486],[880,478],[872,505],[780,515],[220,515],[128,505]], paint, .018);
-  bead([[120,478],[180,486],[420,482],[580,482],[820,486],[880,478]], paint, .011, .018);
+  // A real hole: dark floor, side walls and a painted rounded rim.
+  function opening(outline, depth) {
+    patch(outline, black, -depth);
+    outline.forEach(([ax, ay], i) => {
+      const [bx, by] = outline[(i + 1) % outline.length];
+      surface((u, v) => nose(shareAt(ax + (bx - ax) * u), heightAt(ay + (by - ay) * u), -depth * v), black, 60, 6);
+    });
+    bead(outline, paint, .009, -.003, true);
+  }
+
+  opening(INTAKE, .1);
+  for (const fy of [437,453]) bead([[312,fy],[688,fy]], darkChrome, .0065, -.022);
+  for (const fx of [356,399,601,644]) bead([[fx,422],[fx,468]], darkChrome, .0035, -.035);
+
+  for (const flip of [p => p, flipped]) {
+    opening(flip(POCKET), .085);
+    opening(flip(SLOT), .055);
+    // The fog lamp sits inside its pocket; the hole next to it stays open.
+    const fog = flip([[131,422],[226,424],[224,456],[153,455],[135,444]]);
+    patch(fog, material(0x8a6a45, .08, .7), -.022);
+    for (let fx = 142; fx < 224; fx += 7) {
+      const column = flip([[fx,425]])[0][0];
+      bead([[column,425],[column,453]], darkChrome, .0018, -.019);
+    }
+    bead(fog, darkChrome, .0055, -.017, true);
+  }
+
+  bead([[120,478],[180,486],[420,482],[580,482],[820,486],[880,478]], paint, .008, .002);
   bead([[124,475],[180,481],[420,477],[580,477],[820,481],[876,475]], black, .0055, .01);
   bead([[500,483],[500,514]], black, .0022, .022);
 
@@ -257,9 +275,12 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, join }) {
   g.fillText('CRESTA', 256, 134);
   const texture = new THREE.CanvasTexture(label);
   texture.colorSpace = THREE.SRGBColorSpace;
-  patch([[422,379],[580,379],[580,467],[422,467]], black, .024);
   // The plate is flat, unlike the bumper behind it.
-  const front = nose(0, heightAt(423), .034);
+  const front = nose(0, heightAt(423), .045);
+  // A flat black holder reaches back to the curved bumper.
+  const holder = new THREE.Mesh(new THREE.BoxGeometry(.035, .19, .35), black);
+  holder.position.copy(front).x += .02;
+  scene.add(holder);
   const plate = new THREE.Mesh(new THREE.PlaneGeometry(.33, .17), new THREE.MeshStandardMaterial({ map: texture }));
   plate.position.copy(front);
   plate.rotation.y = -Math.PI / 2;
