@@ -9,7 +9,13 @@ const TOP = [[30,372],[34,365],[41,361],[43,343],[53,335],[90,324],[150,311],[22
   [880,276],[940,281],[955,285],[963,305],[966,345],[975,354],[976,385]];
 const BOTTOM = [[30,415],[40,441],[115,446],[265,444],[682,445],[838,435],[900,424],[945,418],[966,412],[976,385]];
 const WHEELS = [187, 757];
-const WHEEL_Y = 423, TIRE_R = 63, ARCH_R = 75;
+const WHEEL_Y = 423, ARCH_R = 75;
+// Wheel outline traced on the side photo (cresta-9-wheel-contours.png): the tire radius is
+// 67.3 px around the hub and the bottom is flattened by 5.8 px at the ground (py 484.5).
+const TIRE_R = 67.3, TIRE_SQUASH = 5.8;
+// Tyre width: the real 205/55R16 is 205 mm, or 0.2194 m at the scale of the traced wheel
+// (67.3 px / 199 px/m against the real 315.95 mm radius). The outer sidewall stays at z .855.
+const TIRE_WIDTH = .2194, TIRE_Z = .855 - TIRE_WIDTH / 2;
 
 // Half-width in meters by height in meters (front and rear photos).
 const WIDTH = [[0,.80],[.2,.84],[.45,.875],[.65,.87],[.8,.85],[.9,.81],[1,.75],[1.15,.67],[1.28,.60],[1.4,.52]];
@@ -224,9 +230,23 @@ const body = bodyGeometry();
 scene.add(new THREE.Mesh(body, paint));
 
 const rubber = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: .9 });
-const tire = new THREE.CylinderGeometry(TIRE_R / SIDE.scale, TIRE_R / SIDE.scale, .23, 48).rotateX(Math.PI / 2);
+// Tire cross-section: a circle of TIRE_R, smoothly flattened near the ground contact,
+// extruded across the tread width.
+function tireGeometry() {
+  const r = TIRE_R / SIDE.scale, squash = TIRE_SQUASH / SIDE.scale;
+  const profile = [];
+  for (let i = 0; i < 72; i++) {
+    const a = i * Math.PI / 36, down = Math.sin(a);
+    const y = down > 0 ? down * r - squash * down ** 10 : down * r;
+    profile.push(new THREE.Vector2(Math.cos(a) * r, -y));
+  }
+  const geometry = new THREE.ExtrudeGeometry(new THREE.Shape(profile), { depth: TIRE_WIDTH, bevelEnabled: false, steps: 1, curveSegments: 1 });
+  geometry.translate(0, 0, -TIRE_WIDTH / 2);
+  return geometry;
+}
+const tire = tireGeometry();
 for (const wx of WHEELS) {
-  for (const z of [-.74, .74]) {
+  for (const z of [-TIRE_Z, TIRE_Z]) {
     const wheel = new THREE.Mesh(tire, rubber);
     wheel.position.set(toX(wx), toY(WHEEL_Y), z);
     scene.add(wheel);

@@ -177,7 +177,11 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
 
   // Five-spoke alloy wheels as in the photos: sculpted rounded spokes that flare into an
   // outer ring, a dished face recessed behind the lip, and a round cap with the badge.
-  const R = 42 / scale;                       // rim radius, 0.211 m
+  // The traced rim edge on cresta-9-wheel-contours.png is 46.1 px from the hub; the geometry
+  // below is authored for a 42 px rim with a 0.0105 m lip tube (44.1 px outer edge), so the
+  // rim face is scaled in its plane to the measured radius.
+  const R = 42 / scale;
+  const RIM_SCALE = 46.1 / (42 + .0105 * scale);
   const alloy = material(0x878c91, .38, .82);
   const lipAlloy = material(0x989da1, .32, .84);
   const capAlloy = material(0x898e93, .4, .8);
@@ -255,7 +259,7 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
     for (const side of [1, -1]) {
       const rim = new THREE.Group();
       rim.position.set(toX(px), toY(wheelY), side * .855);
-      rim.scale.z = side;                     // local +z points out of the car on both sides
+      rim.scale.set(RIM_SCALE, RIM_SCALE, side);   // local +z points out of the car on both sides
       const part = (geometry, mat, z) => {
         const mesh = new THREE.Mesh(geometry, mat);
         mesh.position.z = z;
