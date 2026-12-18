@@ -5,6 +5,25 @@ import { gapRibbon } from './hood.js';
 // All outlines are in pixels of the side photo cresta-9, as in main.js.
 const FRONT_WINDOW = [[366,292],[385,271],[410,248],[436,230],[465,223],[533,221],[521,290]];
 const REAR_WINDOW = [[555,219],[610,220],[650,226],[676,238],[696,257],[707,278],[690,288],[551,289]];
+// From iteration 28 the curved part of each window outline is a smooth curve through the traced
+// points (Catmull-Rom), so the chrome frame and the glass edge have no kinks. The real corners stay:
+// the window corners at the B-pillar, the lower front corner and the rear tip.
+function smoothRun(points, steps = 12) {
+  const p = [[2 * points[0][0] - points[1][0], 2 * points[0][1] - points[1][1]], ...points,
+    [2 * points.at(-1)[0] - points.at(-2)[0], 2 * points.at(-1)[1] - points.at(-2)[1]]];
+  const out = [points[0]];
+  for (let i = 1; i < p.length - 2; i++) {
+    for (let k = 1; k <= steps; k++) {
+      const t = k / steps, t2 = t * t, t3 = t2 * t;
+      out.push([0, 1].map(j => .5 * (2 * p[i][j] + (p[i + 1][j] - p[i - 1][j]) * t
+        + (2 * p[i - 1][j] - 5 * p[i][j] + 4 * p[i + 1][j] - p[i + 2][j]) * t2
+        + (3 * p[i][j] - p[i - 1][j] - 3 * p[i + 1][j] + p[i + 2][j]) * t3)));
+    }
+  }
+  return out;
+}
+const FRONT_WINDOW_SMOOTH = [...smoothRun(FRONT_WINDOW.slice(0, 6)), FRONT_WINDOW[6]];
+const REAR_WINDOW_SMOOTH = [...smoothRun(REAR_WINDOW.slice(0, 6)), ...REAR_WINDOW.slice(6)];
 const B_PILLAR = [[533,221],[555,219],[551,290],[521,290]];
 const SEAMS = [
   [[318,294],[304,330],[304,385],[313,422],[528,423],[529,291]],
@@ -43,7 +62,7 @@ function atHeight(table, py) {
   return pa + (pb - pa) * Math.min(1, Math.max(0, (py - a) / (b - a)));
 }
 
-export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, photoFace = false, lacquer = false, linerInBody = false, screenFrom = 325, screenReach = .9, wrapScreen = false, spokes = 5, flatSeams = false, sideLine = true }) {
+export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, photoFace = false, lacquer = false, linerInBody = false, screenFrom = 325, screenReach = .9, wrapScreen = false, spokes = 5, flatSeams = false, sideLine = true, smoothWindows = false, pillarScreen = false }) {
   paint.color.set(0x123f38);
   paint.metalness = .65;
   paint.roughness = .32;
@@ -91,22 +110,22 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
     }, mat, 12, 12));
   }
 
-  function line(points, mat) {
+  function line(points, mat, steps = 16) {
     for (const z of [1, -1]) {
       const path = new THREE.CurvePath();
       const vectors = [];
       points.forEach(([px, py], i) => {
         if (!i) return;
         const [ax, ay] = points[i - 1];
-        for (let s = 0; s <= 16; s++) {
-          vectors.push(new THREE.Vector3(...sidePoint(ax + (px - ax) * s / 16, ay + (py - ay) * s / 16, z, .004)));
+        for (let s = 0; s <= steps; s++) {
+          vectors.push(new THREE.Vector3(...sidePoint(ax + (px - ax) * s / steps, ay + (py - ay) * s / steps, z, .004)));
         }
       });
       vectors.filter((p, i) => !i || p.distanceTo(vectors[i - 1]) > 1e-4).reduce((a, b) => {
         path.add(new THREE.LineCurve3(a, b));
         return b;
       });
-      scene.add(new THREE.Mesh(new THREE.TubeGeometry(path, 300, .0045, 5), mat));
+      scene.add(new THREE.Mesh(new THREE.TubeGeometry(path, steps < 16 ? 900 : 300, .0045, 5), mat));
     }
   }
 
@@ -117,13 +136,14 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
     return mesh;
   }
 
-  onSides(FRONT_WINDOW, glass);
-  onSides(REAR_WINDOW, glass);
+  const windows = smoothWindows ? [FRONT_WINDOW_SMOOTH, REAR_WINDOW_SMOOTH] : [FRONT_WINDOW, REAR_WINDOW];
+  for (const window of windows) onSides(window, glass);
   onSides(B_PILLAR, black, .007);
   // From iteration 20 the glass starts at the rear edge of the bonnet and reaches almost to the
   // side: on the front photo of the white car the windscreen pillars are thin and barely show.
-  onTop(screenFrom, 440, screenReach);
-  if (wrapScreen) {
+  if (pillarScreen) screenToPillar();
+  else onTop(screenFrom, 440, screenReach);
+  if (wrapScreen && !pillarScreen) {
     // The windscreen also wraps down the sides of the cabin to a thin pillar just in front of the
     // side window, so from the front the pillars barely show. The pillar is the strip between the
     // front edge of the side window and a line 7 px ahead of it.
@@ -140,7 +160,75 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
     }
   }
   onTop(704, 810);
-  for (const window of [FRONT_WINDOW, REAR_WINDOW]) line([...window, window[0]], chrome);
+
+  // From iteration 28 the windscreen is one sheet that wraps from one A-pillar over the top to the
+  // other. Its side edge runs parallel to the curved front edge of the side window, PILLAR px from it
+  // at a right angle, so the pillar is a strip of even width from the cowl up to the roof (about
+  // 10 px on the side photo cresta-9). The glass stays on the rounded top and never goes below its
+  // corner: where the line is lower, the glass ends at the corner. The sheet ends at column
+  // 445, where the roof line on the side photo turns flat. Before, the glass on the top and the
+  // glass on the sides ended at different columns and a painted wedge stayed between them and the
+  // window.
+  function screenToPillar() {
+    const PILLAR = 10, PILLAR_FRONT = .035, LIFT = .007, END = 445, BELT = FRONT_WINDOW[0][1];
+    const run = FRONT_WINDOW_SMOOTH.slice(0, -1);          // front and top edge of the side window
+    // The edge of the window moved forward and up, at a right angle to it.
+    const line = run.map(([x, y], i) => {
+      const [ax, ay] = run[Math.max(0, i - 1)], [bx, by] = run[Math.min(run.length - 1, i + 1)];
+      const len = Math.hypot(bx - ax, by - ay);
+      return [x + PILLAR * (by - ay) / len, y - PILLAR * (bx - ax) / len];
+    });
+    // Down to the belt line along the first segment, so the pillar reaches the bottom corner.
+    const [[x0, y0], [x1, y1]] = line;
+    line.unshift([x0 + (x1 - x0) * (BELT - y0) / (y1 - y0), BELT]);
+    const pillarPy = px => {
+      if (px <= line[0][0]) return BELT;
+      for (let i = 1; i < line.length; i++) {
+        const [bx, by] = line[i], [ax, ay] = line[i - 1];
+        if (px <= bx) return ay + (by - ay) * (px - ax) / (bx - ax || 1);
+      }
+      return line.at(-1)[1];
+    };
+    const end = END;
+    const NU = 90, SIDE = 12, CROWN = 48;
+    const positions = [], index = [];
+    for (let i = 0; i <= NU; i++) {
+      const px = screenFrom + (end - screenFrom) * i / NU;
+      const { edge, crown } = section(px);
+      // The glass never goes below the top corner of the body: lower down the side is the painted
+      // pillar and the wing, as on the side photo.
+      const yPillar = toY(pillarPy(px)), low = edge;
+      // Above the corner the glass edge lies on the crown, at the share `reach` of the half-width.
+      // The pillar also shows from the front as a strip about 3.5 cm wide on the rounded corner of
+      // the top (front photo cresta-6), so the glass stops that far inside the corner.
+      const x = toX(px), w = halfWidth(px, edge);
+      const reach = Math.min(1 - PILLAR_FRONT / w,
+        yPillar > edge ? Math.sqrt(Math.max(0, 1 - ((yPillar - edge) / crown) ** 2)) : 1);
+      const onCrown = t => {
+        const c = Math.sqrt(Math.max(0, 1 - t * t));
+        return [x, edge + crown * c + LIFT * c, w * t + LIFT * t];
+      };
+      const onSide = (y, z) => reach < 1 ? onCrown(z * reach) : [x, y, z * (halfWidth(px, y) + LIFT)];
+      const row = [];
+      for (let k = 0; k <= SIDE; k++) row.push(onSide(low + (edge - low) * k / SIDE, -1));   // left side, up
+      for (let k = 1; k < CROWN; k++) row.push(onCrown((2 * k / CROWN - 1) * reach));       // over the crown
+      for (let k = SIDE; k >= 0; k--) row.push(onSide(low + (edge - low) * k / SIDE, 1));    // right side, down
+      positions.push(...row.flat());
+    }
+    const size = 2 * SIDE + CROWN + 1;
+    for (let i = 0; i < NU; i++) {
+      for (let j = 0; j < size - 1; j++) {
+        const a = i * size + j;
+        index.push(a, a + size, a + 1, a + 1, a + size, a + size + 1);
+      }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setIndex(index);
+    geometry.computeVertexNormals();
+    scene.add(new THREE.Mesh(geometry, glass));
+  }
+  for (const window of windows) line([...window, window[0]], chrome, smoothWindows ? 4 : 16);
   // From iteration 26 the seams are dark gaps that lie flat on the paint, like those around the
   // bonnet. Before they were round black tubes over the paint and read as raised rubber strips.
   function gapLine(points) {
@@ -172,8 +260,26 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
     for (const px of [495, 711]) add(new THREE.CapsuleGeometry(.018, .13, 4, 8).rotateZ(Math.PI / 2), chrome,
       sidePoint(px, 320, side, .008));
     // Mirrors.
-    add(new THREE.SphereGeometry(1, 32, 16).scale(.085, .07, .12), paint, [toX(378), toY(285), side * .85]);
-    add(new THREE.BoxGeometry(.07, .03, .12), black, [toX(374), toY(296), side * .77]);
+    if (pillarScreen) {
+      // From iteration 28 the mirror has the size and place of the side photo cresta-9: columns
+      // 340 to 392, rows 267 to 296. It is 26 cm long and covers the foot of the A-pillar in front of
+      // the window. The front is round and the rear, where the glass is, is blunt.
+      const housing = new THREE.SphereGeometry(1, 40, 20);
+      const pos = housing.attributes.position;
+      // The rear half is shorter and flatter: 23 px behind the centre against 27 px in front.
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        if (x > 0) pos.setX(i, (23 / 27) * Math.min(1, x * (1.25 - .25 * x)));
+      }
+      housing.computeVertexNormals();
+      housing.scale(27 / scale, 14.5 / scale, .1);
+      const outer = halfWidth(368, toY(282)) + .17;
+      add(housing, paint, [toX(368), toY(281.5), side * (outer - .1)]);
+      add(new THREE.BoxGeometry(.06, .035, .14), black, [toX(382), toY(292), side * (outer - .19)]);
+    } else {
+      add(new THREE.SphereGeometry(1, 32, 16).scale(.085, .07, .12), paint, [toX(378), toY(285), side * .85]);
+      add(new THREE.BoxGeometry(.07, .03, .12), black, [toX(374), toY(296), side * .77]);
+    }
     // Lamps.
     onFace(REAR_FACE, .008, 314, 345, side * .32, side * .99, red);
   }
