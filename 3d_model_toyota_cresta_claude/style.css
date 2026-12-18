@@ -31,3 +31,16 @@ body[data-light] button, body[data-light] #about { background: #fbfaf8; border-c
 body[data-light] #about select { border-color: #bdb8ae; }
 body[data-light] button.active { background: #2a2d31; color: #fbfaf8; }
 body[data-light] a { color: #2a5f94; }
+
+#pivot {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: 10px; height: 10px; border: 2px solid white; border-radius: 50%;
+  box-shadow: 0 0 0 1px #17232d99, inset 0 0 0 1px #17232d99;
+  background: radial-gradient(circle, white 1.5px, transparent 2px);
+  pointer-events: none;
+}
+@media (max-width: 860px) {
+  nav { gap: 5px; }
+  button { padding: 7px 11px; }
+  #stage { width: min(100vw, calc((100vh - 190px) * 1000 / 668)); }
+}

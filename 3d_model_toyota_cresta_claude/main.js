@@ -589,13 +589,43 @@ const flat = new THREE.OrthographicCamera();
 const photo = document.getElementById('photo');
 const compare = document.getElementById('compare');
 if (ITERATION >= 3) {
-  perspective.position.set(-6.2, 1.5, 3.4);
-  controls.target.set(-1.3, .55, 0);
+  perspective.position.set(-5.6, 1.65, 4.4);
   controls.minDistance = 2;
 }
 let view = new URLSearchParams(location.search).get('view') || 'free';
 
+const pan = document.getElementById('pan');
+const center = document.getElementById('center');
+const pivot = document.getElementById('pivot');
+function setPan(active) {
+  controls.mouseButtons.LEFT = active ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+  controls.touches.ONE = active ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
+  pan.setAttribute('aria-pressed', String(active));
+  pan.classList.toggle('active', active);
+  canvas.style.cursor = active ? 'move' : 'grab';
+  pivot.hidden = !active;
+}
+pan.addEventListener('click', () => {
+  if (layer.classList.contains('drawing')) markButton.click();
+  setPan(!pan.classList.contains('active'));
+});
+controls.addEventListener('start', () => { pivot.hidden = false; });
+controls.addEventListener('end', () => { pivot.hidden = !pan.classList.contains('active'); });
+
+center.addEventListener('click', () => {
+  if (layer.classList.contains('drawing')) markButton.click();
+  show('free');
+  const offset = perspective.position.clone().sub(controls.target).setLength(7.2);
+  controls.target.set(0, .6, 0);
+  perspective.position.copy(controls.target).add(offset);
+  perspective.fov = 32;
+  perspective.updateProjectionMatrix();
+  controls.update();
+  requestDraw();
+});
+
 function show(name) {
+  setPan(false);
   view = name in VIEWS ? name : 'free';
   const nose = ITERATION >= 3 && view === 'front';
   const v = nose ? null : VIEWS[view];
@@ -627,6 +657,7 @@ function show(name) {
   grid.visible = !v && !room;
   if (room) room.visible = !v;
   controls.enabled = !v;
+  pan.hidden = !!v;
   document.getElementById('overlay').hidden = !v;
   for (const b of document.querySelectorAll('button[data-view]')) b.classList.toggle('active', b.dataset.view === view);
 }
@@ -665,7 +696,7 @@ let marks = (new URLSearchParams(location.hash.slice(1)).get('mark') ?? '').spli
   .map(m => m.split(',').map(Number)).filter(m => m.length === 4 && m.every(Number.isFinite));
 function writeHash() {
   const round = v => +v.toFixed(2);
-  const cam = [...perspective.position.toArray(), ...controls.target.toArray()].map(round).join(',');
+  const cam = [...perspective.position.toArray(), ...controls.target.toArray(), perspective.fov].map(round).join(',');
   const mark = marks.map(m => m.map(v => +v.toFixed(3)).join(',')).join(';');
   history.replaceState(null, '', `#cam=${cam}${mark ? `&mark=${mark}` : ''}`);
 }
@@ -680,6 +711,7 @@ function drawMarks() {
 }
 drawMarks();
 markButton?.addEventListener('click', () => {
+  setPan(false);
   const on = !layer.classList.contains('drawing');
   layer.classList.toggle('drawing', on);
   markButton.classList.toggle('active', on);
