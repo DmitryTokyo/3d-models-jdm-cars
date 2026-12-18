@@ -8,6 +8,11 @@ const HEIGHT = [[278,.74],[338,.585],[437,.37],[515,.22]];    // row to metres, 
 const LOWER = [[.20,46],[.23,34],[.265,31],[.29,37],[.34,38],[.43,37],[.49,30],[.53,29],[.56,30],[.60,34],[.66,36]];
 const ROUNDNESS = 3.6;                                        // corner shape seen from above
 
+function smoothstep(a, b, v) {
+  const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
 function lerp(table, v) {
   if (v <= table[0][0]) return table[0][1];
   for (let i = 1; i < table.length; i++) {
@@ -92,7 +97,10 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pi
   // Point of the nose at side share s (-1..1) and height y, lifted off the surface.
   function nose(s, y, lift = 0) {
     const k = Math.min(1, Math.abs(s));
-    const depth = back - toX(profileAt(y));
+    // The body is crowned across; the nose keeps that crown on its top, so the bonnet
+    // continues over the corners instead of ending in a flat step.
+    const fall = crown * (1 - Math.sqrt(1 - k * k)) * smoothstep(.62, .76, y);
+    const depth = back - toX(profileAt(y + fall));
     const x = back - depth * Math.pow(1 - k ** ROUNDNESS, 1 / ROUNDNESS);
     return new THREE.Vector3(x - lift * (1 - k ** 6 * .6), y, s * (width(y, x) + lift * k ** 4));
   }
@@ -119,16 +127,22 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pi
     return mesh;
   }
 
+  // The nose wins the depth test over the small overlap with the body.
+  const nosePaint = paint.clone();
+  nosePaint.polygonOffset = true;
+  nosePaint.polygonOffsetFactor = -2;
+  nosePaint.polygonOffsetUnits = -2;
+
   // Painted shell. It ends in the same crowned ring as the body.
   const topAtShare = s => edge + crown * Math.sqrt(Math.max(0, 1 - s * s));
   const share = u => Math.sin((u - .5) * Math.PI);            // dense near the corners
-  const shell = surface((u, v) => nose(share(u), bottom + (topAtShare(share(u)) - bottom) * v), paint, 260, 150);
+  const shell = surface((u, v) => nose(share(u), bottom + (topAtShare(share(u)) - bottom) * v), nosePaint, 260, 150);
   shell.geometry.userData.half = width;
   cutOpenings(shell.geometry, [LAMP, flipped(LAMP), POCKET, flipped(POCKET), SLOT, flipped(SLOT), INTAKE]);
   const strips = [() => bottom, topAtShare].map(y => surface((u, v) => {
     const s = share(u), p = nose(s, y(s));
     return p.setX(p.x + (back - p.x) * v);
-  }, paint, 260, 4));
+  }, nosePaint, 260, 4));
 
   // Filled outline in photo pixels, wrapped onto the nose.
   function patch(outline, mat, lift, uvOf) {

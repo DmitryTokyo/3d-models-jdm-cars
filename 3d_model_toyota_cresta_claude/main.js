@@ -75,7 +75,7 @@ const ITERATION = Number(document.body.dataset.iteration || 1);
 const NOSE = 100;                 // iteration 3 builds its own nose up to this column
 
 function bodyGeometry() {
-  const start = ITERATION === 3 ? NOSE : 30;
+  const start = ITERATION === 3 ? NOSE - 1.5 : 30;   // overlaps the nose, so no crack shows
   const STATIONS = 420, ROWS = 36, ACROSS = 32;
   const rings = [];
   for (let i = 0; i <= STATIONS; i++) {
@@ -123,6 +123,7 @@ function bodyGeometry() {
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setIndex(index);
   geometry.computeVertexNormals();
+  geometry.userData.ringSize = size;
   return geometry;
 }
 
@@ -145,15 +146,31 @@ function weldNormals(body, parts) {
     for (const [g, i] of list) g.attributes.normal.setXYZ(i, sum.x, sum.y, sum.z);
   };
   groups.forEach(average);
-  const join = toX(NOSE);                                   // the body ring meets the nose
-  const pa = body.attributes.position;
-  const seam = [];
-  for (const g of parts) for (let j = 0; j < g.attributes.position.count; j++) {
-    if (Math.abs(g.attributes.position.getX(j) - join) < .004) seam.push([g, j]);
-  }
-  for (let i = 0; i < pa.count && pa.getX(i) < join + 1e-4; i++) {
-    const near = seam.filter(([g, j]) => Math.hypot(pa.getY(i) - g.attributes.position.getY(j), pa.getZ(i) - g.attributes.position.getZ(j)) < .012);
-    if (near.length) average([[body, i], ...near]);
+  // Seam: every nose vertex on the join takes the normal interpolated along the first body ring,
+  // so the light runs across the seam without a break.
+  const join = toX(NOSE);
+  const pa = body.attributes.position, na = body.attributes.normal;
+  const ring = pa.count ? Array.from({ length: body.userData.ringSize }, (_, i) => i) : [];
+  const p = new THREE.Vector3(), q = new THREE.Vector3(), r = new THREE.Vector3(), d = new THREE.Vector3(), n = new THREE.Vector3(), m = new THREE.Vector3();
+  for (const g of parts) {
+    const pos = g.attributes.position, nor = g.attributes.normal;
+    for (let j = 0; j < pos.count; j++) {
+      if (Math.abs(pos.getX(j) - join) > .004) continue;
+      r.fromBufferAttribute(pos, j);
+      let best = Infinity;
+      for (const i of ring) {
+        const k = (i + 1) % ring.length;
+        p.fromBufferAttribute(pa, i); q.fromBufferAttribute(pa, k);
+        d.subVectors(q, p);
+        const t = Math.min(1, Math.max(0, m.subVectors(r, p).dot(d) / (d.lengthSq() || 1)));
+        const dist = m.copy(p).addScaledVector(d, t).distanceToSquared(r);
+        if (dist < best) {
+          best = dist;
+          n.fromBufferAttribute(na, i).lerp(m.fromBufferAttribute(na, k), t).normalize();
+        }
+      }
+      nor.setXYZ(j, n.x, n.y, n.z);
+    }
   }
 }
 
