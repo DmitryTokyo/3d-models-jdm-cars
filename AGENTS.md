@@ -6,11 +6,12 @@
   - Run `npm install` in the repository root if `node_modules/` is missing.
   - Map `three` to `node_modules/three/build/three.module.js` in an import map. Use a relative path.
   - Map `three/addons/` to `node_modules/three/examples/jsm/`.
-  - Serve the page from the repository root, for example with `python3 -m http.server`. ES modules do not load from
-    `file://`.
-  - `python3 -m http.server` lets the browser cache `.js` and `.css` files, so a reload can show old code.
-    Prefer a server that sends `Cache-Control: no-store`, for example `.tmp/serve.py <port>` (a subclass of
-    `SimpleHTTPRequestHandler` that adds this header).
+- Use a single preview server for this repository at `http://127.0.0.1:8765/`. Check it before starting a server.
+  - Reuse it for all pages and links. Leave it running after verification.
+  - If the port is free, serve the repository root on 8765 with `Cache-Control: no-store`
+    (for example, `python3 .tmp/serve.py 8765` if available).
+  - Never start a preview on another port. If another project owns 8765, report the conflict and leave it running.
+  - Stop any duplicate preview servers you started for this repository. Leave other projects alone.
 - Prioritize visual quality, smooth animations, and attention to detail.
 - Make the result responsive and visually appealing.
 - Add meaningful interactions where appropriate.
