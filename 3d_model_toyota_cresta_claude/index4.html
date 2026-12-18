@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cresta JZX90 — четвёртая итерация</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+  { "imports": { "three": "../node_modules/three/build/three.module.js", "three/addons/": "../node_modules/three/examples/jsm/" } }
+</script>
+</head>
+<body data-iteration="4">
+  <div id="stage"><img id="photo" alt="" hidden><canvas id="view"></canvas><div id="marks"></div><img id="reference" src="../photos/cresta-6.png" alt="Фото передка для сравнения" hidden></div>
+  <nav>
+    <button data-view="free">3D</button>
+    <button data-view="side">Бок</button>
+    <button data-view="front">Перед</button>
+    <button data-view="rear">Зад</button>
+    <button id="copy" title="Копирует ссылку с текущим положением камеры">Копировать ракурс</button>
+    <button id="mark" title="Обведи место мышью: рамка сохранится в ссылке">Пометить</button>
+    <button id="clear-marks" hidden>Стереть метки</button>
+    <a href="index3.html">← Итерация 3</a>
+    <label id="overlay"><input type="checkbox" id="compare" checked> фото под моделью</label>
+  </nav>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

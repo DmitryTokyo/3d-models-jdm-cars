@@ -1,0 +1,329 @@
+import * as THREE from 'three';
+
+// The nose is measured on the front photo cresta-6: columns fx and rows fy.
+const HALF = 390;                                             // photo pixels from the centre to the side
+const HEIGHT = [[278,.715],[338,.585],[437,.37],[515,.22]];    // row to metres, anchored on the side photo
+// Side profile of the lower nose: height in metres to the column of cresta-9. Above it the
+// profile continues the bonnet line of the body, so the two meet without a step.
+const LOWER = [[.20,46],[.23,34],[.265,31],[.29,37],[.34,38],[.43,37],[.49,30],[.53,29],[.565,30],[.585,41],[.60,44],[.68,45]];
+const ROUNDNESS = 2.8;                                        // corner shape seen from above
+
+function smoothstep(a, b, v) {
+  const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+function lerp(table, v) {
+  if (v <= table[0][0]) return table[0][1];
+  for (let i = 1; i < table.length; i++) {
+    const [b, vb] = table[i], [a, va] = table[i - 1];
+    if (v <= b) return va + (vb - va) * (v - a) / (b - a);
+  }
+  return table.at(-1)[1];
+}
+
+// The polyline of the photo has a crease at every point. Above the lamps it is blurred into
+// one curve, so the bonnet rolls down to the lamps without a step; the lower parts keep their shape.
+const BLUR = .02;
+const PROFILE_STEP = .002;
+function makeProfile(points) {
+  const rows = [];
+  for (let y = 0; y <= 1; y += PROFILE_STEP) {
+    let sum = 0, weight = 0;
+    for (let d = -3 * BLUR; d <= 3 * BLUR; d += PROFILE_STEP) {
+      const w = Math.exp(-(d * d) / (2 * BLUR * BLUR));
+      sum += lerp(points, y + d) * w;
+      weight += w;
+    }
+    const up = Math.min(1, Math.max(0, (y - .58) / .08)), down = 1 - Math.min(1, Math.max(0, (y - .72) / .06));
+    const k = up * up * (3 - 2 * up) * down * down * (3 - 2 * down);
+    rows.push(lerp(points, y) + (sum / weight - lerp(points, y)) * k);
+  }
+  return y => {
+    const t = Math.min(rows.length - 1.001, Math.max(0, y / PROFILE_STEP)), i = Math.floor(t);
+    return rows[i] + (rows[i + 1] - rows[i]) * (t - i);
+  };
+}
+
+// Openings of the bumper on the photo: fog lamp pocket and lip slot (left), central intake.
+const POCKET = [[127,418],[276,421],[268,452],[240,465],[150,461],[130,448]];
+const SLOT = [[148,485],[170,491],[258,492],[240,512],[176,512]];
+const INTAKE = [[301,419],[699,419],[690,452],[668,470],[332,470],[310,452]];
+const flipped = outline => outline.map(([x, y]) => [1000 - x, y]).reverse();
+
+// Outline of the left headlight opening on the photo.
+const LAMP = [[126,282],[160,279],[332,284],[323,340],[170,339],[128,336]];
+
+function inside(x, y, outline) {
+  let odd = false;
+  outline.forEach(([ax, ay], i) => {
+    const [bx, by] = outline[(i + 1) % outline.length];
+    if ((ay > y) !== (by > y) && x < ax + (bx - ax) * (y - ay) / (by - ay)) odd = !odd;
+  });
+  return odd;
+}
+
+function rowAt(y) {
+  return lerp(HEIGHT.map(([row, height]) => [height, row]).reverse(), y);
+}
+
+// Drops the triangles of the shell that fall inside an outline.
+function cutOpenings(geometry, outlines) {
+  const { position } = geometry.attributes;
+  const half = geometry.userData.half;
+  const index = geometry.index.array;
+  const kept = [];
+  for (let i = 0; i < index.length; i += 3) {
+    const corners = [index[i], index[i + 1], index[i + 2]];
+    const y = corners.reduce((sum, c) => sum + position.getY(c), 0) / 3;
+    const z = corners.reduce((sum, c) => sum + position.getZ(c), 0) / 3;
+    const x = corners.reduce((sum, c) => sum + position.getX(c), 0) / 3;
+    const fx = 500 + HALF * z / half(y, x);
+    if (!outlines.some(outline => inside(fx, rowAt(y), outline))) kept.push(...corners);
+  }
+  geometry.setIndex(kept);
+}
+
+export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pixel, join }) {
+  const { bottom, edge, crown } = section(join);
+  const back = toX(join);
+  const width = (y, x = back) => halfWidth(pixel(x), Math.min(y, edge));
+  const upper = [];
+  for (let px = 60; px < join; px += 1) if (topAt(px) > (upper.at(-1)?.[0] ?? LOWER.at(-1)[0] + .01)) upper.push([topAt(px), px]);
+  const profileAt = makeProfile([...LOWER, ...upper, [topAt(join), join], [topAt(join) + .05, join]]);
+  const heightAt = fy => lerp(HEIGHT, fy);
+  const shareAt = fx => (fx - 500) / HALF;
+
+  // Point of the nose at side share s (-1..1) and height y, lifted off the surface.
+  function nose(s, y, lift = 0) {
+    const k = Math.min(1, Math.abs(s));
+    // The body is crowned across; the nose keeps that crown on its top, so the bonnet
+    // continues over the corners instead of ending in a flat step.
+    const fall = crown * (1 - Math.sqrt(1 - k * k)) * smoothstep(.62, .76, y);
+    const depth = back - toX(profileAt(y + fall));
+    const x = back - depth * Math.pow(1 - k ** ROUNDNESS, 1 / ROUNDNESS);
+    return new THREE.Vector3(x - lift * (1 - k ** 6 * .6), y, s * (width(y, x) + lift * k ** 4));
+  }
+
+  const material = (color, roughness, metalness = 0, extra = {}) =>
+    new THREE.MeshPhysicalMaterial({ color, roughness, metalness, side: THREE.DoubleSide, ...extra });
+  const black = material(0x050607, .5);
+  const chrome = material(0xdfe4ea, .14, 1);
+  const darkChrome = material(0x4a5056, .3, 1);
+  const amber = material(0xc9771c, .12, .4, { emissive: 0x2a1600 });
+  const marker = material(0xc2461f, .12, .4, { emissive: 0x2a0800 });
+  const gold = material(0xd8b45a, .25, 1);
+
+  function surface(point, mat, nu, nv) {
+    const geometry = new THREE.PlaneGeometry(1, 1, nu, nv);
+    const { position, uv } = geometry.attributes;
+    for (let i = 0; i < position.count; i++) {
+      const p = point(uv.getX(i), uv.getY(i));
+      position.setXYZ(i, p.x, p.y, p.z);
+    }
+    geometry.computeVertexNormals();
+    const mesh = new THREE.Mesh(geometry, mat);
+    scene.add(mesh);
+    return mesh;
+  }
+
+  // The nose wins the depth test over the small overlap with the body.
+  const nosePaint = paint.clone();
+  nosePaint.polygonOffset = true;
+  nosePaint.polygonOffsetFactor = -2;
+  nosePaint.polygonOffsetUnits = -2;
+
+  // Painted shell. It ends in the same crowned ring as the body.
+  const topAtShare = s => edge + crown * Math.sqrt(Math.max(0, 1 - s * s));
+  const share = u => Math.sin((u - .5) * Math.PI);            // dense near the corners
+  const shell = surface((u, v) => nose(share(u), bottom + (topAtShare(share(u)) - bottom) * v), nosePaint, 260, 150);
+  shell.geometry.userData.half = width;
+  cutOpenings(shell.geometry, [LAMP, flipped(LAMP), POCKET, flipped(POCKET), SLOT, flipped(SLOT), INTAKE]);
+  const strips = [() => bottom, topAtShare].map(y => surface((u, v) => {
+    const s = share(u), p = nose(s, y(s));
+    return p.setX(p.x + (back - p.x) * v);
+  }, nosePaint, 260, 4));
+
+  // Filled outline in photo pixels, wrapped onto the nose.
+  function patch(outline, mat, lift, uvOf) {
+    const xs = outline.map(p => p[0]);
+    const from = Math.min(...xs) + .05, to = Math.max(...xs) - .05;
+    const photo = [];
+    const mesh = surface((u, v) => {
+      const fx = from + (to - from) * u;
+      const hits = [];
+      outline.forEach(([ax, ay], i) => {
+        const [bx, by] = outline[(i + 1) % outline.length];
+        if (ax !== bx && fx >= Math.min(ax, bx) && fx <= Math.max(ax, bx)) hits.push(ay + (by - ay) * (fx - ax) / (bx - ax));
+      });
+      const low = Math.max(...hits), high = Math.min(...hits);
+      const fy = low + (high - low) * v;
+      photo.push([fx, fy]);
+      return nose(shareAt(fx), heightAt(fy), lift);
+    }, mat, 60, 10);
+    if (uvOf) photo.forEach(([fx, fy], i) => mesh.geometry.attributes.uv.setXY(i, ...uvOf(fx, fy)));
+  }
+
+  // Raised bead along a line in photo pixels.
+  function bead(points, mat, radius, lift, closed = false) {
+    const all = closed ? [...points, points[0]] : points;
+    const vectors = [];
+    for (let i = 1; i < all.length; i++) {
+      const [ax, ay] = all[i - 1], [bx, by] = all[i];
+      for (let n = i === 1 ? 0 : 1; n <= 24; n++) {
+        const t = n / 24;
+        vectors.push(nose(shareAt(ax + (bx - ax) * t), heightAt(ay + (by - ay) * t), lift));
+      }
+    }
+    const path = new THREE.CurvePath();
+    for (let i = 1; i < vectors.length; i++) path.add(new THREE.LineCurve3(vectors[i - 1], vectors[i]));
+    scene.add(new THREE.Mesh(new THREE.TubeGeometry(path, vectors.length * 2, radius, 8), mat));
+  }
+
+  // Ribbed clear glass: mostly transparent, with light vertical flutes.
+  function glassTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 206 * 6;
+    canvas.height = 62 * 6;
+    const g = canvas.getContext('2d');
+    g.scale(6, 6);
+    g.fillStyle = 'rgba(238,243,248,.22)';
+    g.fillRect(0, 0, 206, 62);
+    for (let x = 1; x < 206; x += 2.6) {
+      g.fillStyle = 'rgba(255,255,255,.3)';
+      g.fillRect(x, 0, .6, 62);
+      g.fillStyle = 'rgba(40,55,75,.2)';
+      g.fillRect(x + .9, 0, .6, 62);
+    }
+    g.fillStyle = 'rgba(255,255,255,.3)';
+    for (const y of [15, 45]) g.fillRect(0, y, 206, .7);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 8;
+    return texture;
+  }
+  const glass = material(0xffffff, .04, 0,
+    { map: glassTexture(), transparent: true, opacity: .97, clearcoat: 1, depthWrite: false });
+  const housing = material(0xb9c1ca, .28, 1);
+  const chromeBlue = material(0xffffff, .24, .95, { vertexColors: true });
+  const silver = material(0xc9d1d9, .26, 1);
+  const DEPTH = .11;
+
+  // A concave reflector between two columns: flat rim, deep middle.
+  function bowl(flip, x0, x1, mat, tints) {
+    const colours = [];
+    const mesh = surface((u, v) => {
+      const a = u * 2 - 1, b = v * 2 - 1;
+      const column = x0 + (x1 - x0) * u;
+      const lift = -.025 - (DEPTH - .03) * Math.sqrt((1 - a ** 4) * (1 - b * b));
+      if (tints) {
+        const blue = Math.max(...tints.map(c => Math.exp(-(((column - c) / 19) ** 4)))) * Math.exp(-(b ** 6));
+        const colour = new THREE.Color(0xcdd4dc).lerp(new THREE.Color(0x39589a), blue);
+        colours.push(colour.r, colour.g, colour.b);
+      }
+      return nose(shareAt(flip(column)), heightAt(336 - 50 * v), lift);
+    }, mat, 90, 24);
+    if (tints) mesh.geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
+  }
+
+  function lamp(mirrored) {
+    const flip = x => mirrored ? 1000 - x : x;
+    const outline = LAMP.map(([x, y]) => [flip(x), y]);
+    const ordered = mirrored ? outline.slice().reverse() : outline;
+    // Housing: back wall and side walls down to it.
+    patch(ordered, housing, -DEPTH);
+    LAMP.forEach(([ax, ay], i) => {
+      const [bx, by] = LAMP[(i + 1) % LAMP.length];
+      surface((u, v) => nose(shareAt(flip(ax + (bx - ax) * u)), heightAt(ay + (by - ay) * u), -DEPTH * v), housing, 40, 4);
+    });
+
+    // The corner lamp is a separate unit. The main lamp has one chrome reflector;
+    // the blue lies deep in it and fades into the chrome.
+    bowl(flip, 130, 168, silver);
+    bowl(flip, 173, 328, chromeBlue, [199, 256]);
+
+    patch(ordered, glass, .004, (fx, fy) => [(flip(fx) - 126) / 206, 1 - (fy - 279) / 62]);
+    const side = [[127,295],[143,305],[143,320],[129,332]];
+    patch(side.map(([x, y]) => [flip(x), y]), marker, .007);
+    bead([[flip(169),280],[flip(171),339]], silver, .002, .006);
+    bead(ordered, darkChrome, .0025, .006, true);
+  }
+
+  const mirror = points => points.map(([x, y]) => [1000 - x, y]).reverse();
+  lamp(false);
+  lamp(true);
+
+  // Grille: a trapezoid, wider at the bottom. Its sides are also the inner edges of the lamps.
+  const grille = [[333,284],[667,284],[676,330],[673,332],[662,335],[338,335],[327,332],[324,330]];
+  patch(grille, black, .004);
+  for (const fy of [294,303,312,321,330]) {
+    const side = 337 - (fy - 284) * 9 / 46;
+    bead([[side,fy],[1000 - side,fy]], darkChrome, .0042, .01);
+  }
+  for (let fx = 362; fx < 660; fx += 27) bead([[fx,288],[fx,333]], black, .002, .008);
+  bead(grille, chrome, .009, .012, true);
+  patch([[490,292],[514,292],[513,314],[502,325],[491,314]], black, .02);
+  bead([[490,292],[514,292],[513,314],[502,325],[491,314]], chrome, .004, .022, true);
+  bead([[495,300],[502,317],[509,300]], gold, .006, .026);
+
+  // Bumper: seam under the lamps, lower intake with two bars, lip and plate.
+  bead([[114,349],[200,348],[330,353],[672,353],[800,348],[886,349]], black, .004, .002);
+  // A real hole: dark floor, side walls and a painted rounded rim.
+  function opening(outline, depth) {
+    patch(outline, black, -depth);
+    outline.forEach(([ax, ay], i) => {
+      const [bx, by] = outline[(i + 1) % outline.length];
+      surface((u, v) => nose(shareAt(ax + (bx - ax) * u), heightAt(ay + (by - ay) * u), -depth * v), black, 60, 6);
+    });
+    bead(outline, paint, .009, -.003, true);
+  }
+
+  opening(INTAKE, .1);
+  for (const fy of [437,453]) bead([[312,fy],[688,fy]], darkChrome, .0065, -.022);
+  for (const fx of [356,399,601,644]) bead([[fx,422],[fx,468]], darkChrome, .0035, -.035);
+
+  for (const flip of [p => p, flipped]) {
+    opening(flip(POCKET), .085);
+    opening(flip(SLOT), .055);
+    // The fog lamp sits inside its pocket; the hole next to it stays open.
+    const fog = flip([[131,422],[226,424],[224,456],[153,455],[135,444]]);
+    patch(fog, material(0x8a6a45, .08, .7), -.022);
+    for (let fx = 142; fx < 224; fx += 7) {
+      const column = flip([[fx,425]])[0][0];
+      bead([[column,425],[column,453]], darkChrome, .0018, -.019);
+    }
+    bead(fog, darkChrome, .0055, -.017, true);
+  }
+
+  bead([[120,478],[180,486],[420,482],[580,482],[820,486],[880,478]], paint, .008, .002);
+  bead([[124,475],[180,481],[420,477],[580,477],[820,481],[876,475]], black, .0055, .01);
+  bead([[500,483],[500,514]], black, .0022, .022);
+
+  const label = document.createElement('canvas');
+  label.width = 512;
+  label.height = 256;
+  const g = label.getContext('2d');
+  g.fillStyle = '#f4f4ef';
+  g.fillRect(0, 0, 512, 256);
+  g.strokeStyle = '#15171a';
+  g.lineWidth = 14;
+  g.strokeRect(10, 10, 492, 236);
+  g.fillStyle = '#15171a';
+  g.font = 'bold 104px system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('CRESTA', 256, 134);
+  const texture = new THREE.CanvasTexture(label);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  // The plate is flat, unlike the bumper behind it.
+  const front = nose(0, heightAt(423), .045);
+  // A flat black holder reaches back to the curved bumper.
+  const holder = new THREE.Mesh(new THREE.BoxGeometry(.035, .19, .35), black);
+  holder.position.copy(front).x += .02;
+  scene.add(holder);
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(.33, .17), new THREE.MeshStandardMaterial({ map: texture }));
+  plate.position.copy(front);
+  plate.rotation.y = -Math.PI / 2;
+  scene.add(plate);
+  return { shell, strips };
+}

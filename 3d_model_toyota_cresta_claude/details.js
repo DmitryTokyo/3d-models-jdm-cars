@@ -41,7 +41,7 @@ function atHeight(table, py) {
   return pa + (pb - pa) * Math.min(1, Math.max(0, (py - a) / (b - a)));
 }
 
-export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front }) {
+export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false }) {
   paint.color.set(0x123f38);
   paint.metalness = .65;
   paint.roughness = .32;
@@ -120,7 +120,7 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
   onTop(325, 440);
   onTop(704, 810);
   for (const window of [FRONT_WINDOW, REAR_WINDOW]) line([...window, window[0]], chrome);
-  for (const seam of SEAMS) line(front ? seam : seam.map(([px, py]) => [Math.max(px, 100), py]), black);
+  for (const seam of SEAMS.filter((_, i) => fenderLine || i !== 2)) line(front ? seam : seam.map(([px, py]) => [Math.max(px, 100), py]), black);
 
   for (const side of [1, -1]) {
     for (const px of [495, 711]) add(new THREE.CapsuleGeometry(.018, .13, 4, 8).rotateZ(Math.PI / 2), chrome,
@@ -149,6 +149,31 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
   // Rear spoiler.
   add(new THREE.CapsuleGeometry(.028, 1.3, 6, 16).rotateX(Math.PI / 2).scale(2.6, 1, 1), paint, [toX(932), toY(271), 0]);
   for (const z of [-.6, .6]) add(new THREE.BoxGeometry(.13, .08, .05), paint, [toX(928), toY(278), z]);
+
+  // Wheel wells: a dark barrel over each tire and a dark wall behind it, so the far wheel
+  // does not show through the arch.
+  if (wheelWell) {
+    const well = new THREE.MeshStandardMaterial({ color: 0x17191b, roughness: 1, metalness: 0, envMapIntensity: .35, side: THREE.DoubleSide });   // dark matt plastic liner
+    const r = 74.5 / scale;
+    for (const px of wheels) {
+      for (const side of [1, -1]) {
+        const at = [toX(px), toY(wheelY)];
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(r, r, .36, 40, 1, true, Math.PI / 2, Math.PI).rotateX(Math.PI / 2), well);
+        barrel.position.set(at[0], at[1], side * .68);
+        scene.add(barrel);
+        const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 40, 0, Math.PI), well);   // upper half, like the barrel
+        disc.position.set(at[0], at[1], side * .5);
+        scene.add(disc);
+        // The arch ends in a vertical step down to the sill; the liner follows it.
+        const drop = toY(wheelY) - toY(446);
+        for (const end of [-1, 1]) {
+          const step = new THREE.Mesh(new THREE.PlaneGeometry(.36, drop).rotateY(Math.PI / 2), well);
+          step.position.set(at[0] + end * r, at[1] - drop / 2, side * .68);
+          scene.add(step);
+        }
+      }
+    }
+  }
 
   // Six-spoke alloy wheels.
   const radius = 42 / scale;

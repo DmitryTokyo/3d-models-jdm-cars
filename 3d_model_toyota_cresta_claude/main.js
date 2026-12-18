@@ -75,7 +75,7 @@ const ITERATION = Number(document.body.dataset.iteration || 1);
 const NOSE = 100;                 // iteration 3 builds its own nose up to this column
 
 function bodyGeometry() {
-  const start = ITERATION === 3 ? NOSE - 1.5 : 30;   // overlaps the nose, so no crack shows
+  const start = ITERATION >= 3 ? NOSE - 1.5 : 30;   // overlaps the nose, so no crack shows
   const STATIONS = 420, ROWS = 36, ACROSS = 32;
   const rings = [];
   for (let i = 0; i <= STATIONS; i++) {
@@ -110,7 +110,7 @@ function bodyGeometry() {
       index.push(a, a + size, b, b, a + size, b + size);
     }
   }
-  for (const [i, flip] of [[0, false], [STATIONS, true]].slice(ITERATION === 3 ? 1 : 0)) {   // end caps
+  for (const [i, flip] of [[0, false], [STATIONS, true]].slice(ITERATION >= 3 ? 1 : 0)) {   // end caps
     const centre = positions.length / 3;
     const ring = rings[i];
     positions.push(ring[0][0], (ring[0][1] + ring[ROWS][1]) / 2, 0);
@@ -199,14 +199,14 @@ for (const wx of WHEELS) {
 
 if (ITERATION >= 2) {
   const { addDetails } = await import('./details.js');
-  addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2 });
+  addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2, fenderLine: ITERATION < 4, wheelWell: ITERATION >= 4 });
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
   scene.environmentIntensity = .7;
   sun.intensity = 1.2;
 }
-if (ITERATION === 3) {
-  const { addFront } = await import('./front.js');
+if (ITERATION >= 3) {
+  const { addFront } = await import(ITERATION >= 4 ? './front4.js' : './front.js');
   const { shell, strips } = addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pixel: x => x * SIDE.scale + SIDE.cx, join: NOSE });
   weldNormals(body, [shell, ...strips].map(m => m.geometry));
 }
@@ -235,7 +235,7 @@ const flat = new THREE.OrthographicCamera();
 
 const photo = document.getElementById('photo');
 const compare = document.getElementById('compare');
-if (ITERATION === 3) {
+if (ITERATION >= 3) {
   perspective.position.set(-6.2, 1.5, 3.4);
   controls.target.set(-1.3, .55, 0);
   controls.minDistance = 2;
@@ -244,7 +244,7 @@ let view = new URLSearchParams(location.search).get('view') || 'free';
 
 function show(name) {
   view = name in VIEWS ? name : 'free';
-  const nose = ITERATION === 3 && view === 'front';
+  const nose = ITERATION >= 3 && view === 'front';
   const v = nose ? null : VIEWS[view];
   document.getElementById('reference')?.toggleAttribute('hidden', !nose);
   if (nose) {
@@ -294,10 +294,60 @@ controls.addEventListener('change', () => {
   pending = true;
   requestAnimationFrame(() => {
     pending = false;
-    const round = v => +v.toFixed(2);
-    const cam = [...perspective.position.toArray(), ...controls.target.toArray()].map(round).join(',');
-    history.replaceState(null, '', `#cam=${cam}`);
+    writeHash();
   });
+});
+
+// Marks are rectangles in fractions of the stage (x,y,w,h), kept in the address after the
+// camera (&mark=...;...), so a link shows the same angle with the same places circled.
+const stage = document.getElementById('stage');
+const layer = document.getElementById('marks');
+const markButton = document.getElementById('mark');
+const clearButton = document.getElementById('clear-marks');
+let marks = (new URLSearchParams(location.hash.slice(1)).get('mark') ?? '').split(';')
+  .map(m => m.split(',').map(Number)).filter(m => m.length === 4 && m.every(Number.isFinite));
+function writeHash() {
+  const round = v => +v.toFixed(2);
+  const cam = [...perspective.position.toArray(), ...controls.target.toArray()].map(round).join(',');
+  const mark = marks.map(m => m.map(v => +v.toFixed(3)).join(',')).join(';');
+  history.replaceState(null, '', `#cam=${cam}${mark ? `&mark=${mark}` : ''}`);
+}
+function drawMarks() {
+  if (!layer) return;
+  layer.replaceChildren(...marks.map(([x, y, w, h]) => {
+    const box = document.createElement('div');
+    box.style.cssText = `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%`;
+    return box;
+  }));
+  clearButton.hidden = !marks.length;
+}
+drawMarks();
+markButton?.addEventListener('click', () => {
+  const on = !layer.classList.contains('drawing');
+  layer.classList.toggle('drawing', on);
+  markButton.classList.toggle('active', on);
+});
+clearButton?.addEventListener('click', () => { marks = []; drawMarks(); writeHash(); });
+layer?.addEventListener('pointerdown', e => {
+  if (!layer.classList.contains('drawing')) return;
+  const rect = stage.getBoundingClientRect();
+  const at = ev => [Math.min(1, Math.max(0, (ev.clientX - rect.left) / rect.width)), Math.min(1, Math.max(0, (ev.clientY - rect.top) / rect.height))];
+  const [x0, y0] = at(e);
+  const live = document.createElement('div');
+  layer.append(live);
+  try { layer.setPointerCapture(e.pointerId); } catch {}
+  const box = ev => { const [x, y] = at(ev); return [Math.min(x, x0), Math.min(y, y0), Math.abs(x - x0), Math.abs(y - y0)]; };
+  const move = ev => { const [x, y, w, h] = box(ev); live.style.cssText = `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%`; };
+  const up = ev => {
+    layer.removeEventListener('pointermove', move);
+    layer.removeEventListener('pointerup', up);
+    const b = box(ev);
+    if (b[2] > .01 && b[3] > .01) marks.push(b);
+    drawMarks();
+    writeHash();
+  };
+  layer.addEventListener('pointermove', move);
+  layer.addEventListener('pointerup', up);
 });
 const copy = document.getElementById('copy');
 copy?.addEventListener('click', async () => {
@@ -309,5 +359,5 @@ copy?.addEventListener('click', async () => {
 });
 renderer.setAnimationLoop(() => {
   controls.update();
-  renderer.render(scene, VIEWS[view] && !(ITERATION === 3 && view === 'front') ? flat : perspective);
+  renderer.render(scene, VIEWS[view] && !(ITERATION >= 3 && view === 'front') ? flat : perspective);
 });
