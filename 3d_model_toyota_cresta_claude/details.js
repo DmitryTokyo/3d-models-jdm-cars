@@ -42,7 +42,7 @@ function atHeight(table, py) {
   return pa + (pb - pa) * Math.min(1, Math.max(0, (py - a) / (b - a)));
 }
 
-export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, photoFace = false, spokes = 5 }) {
+export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, photoFace = false, lacquer = false, spokes = 5 }) {
   paint.color.set(0x123f38);
   paint.metalness = .65;
   paint.roughness = .32;
@@ -481,9 +481,17 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
     [R - .024, PF.FRONT - .003], [R - .018, PF.FRONT], [R - .0155, PF.FRONT + .0005], [R - .013, .0222],
     [R - .0105, .0240], ...flangeProfile.slice(13),
   ], flangeAlloy, 120).geometry;
-  const faceSatin = material(0x5a5b57, .34, .55, { envMapIntensity: 1.1 });
-  const faceWall = material(0x4a4b48, .45, .5, { envMapIntensity: .8, side: THREE.DoubleSide });
-  const lipSatin = material(0x5d5e5a, .38, .5, { envMapIntensity: 1.0 });
+  // Iteration 13 (lacquer): metallic paint under a glossy clear coat, as on the studio photos.
+  // The metallic base is light where the face turns to the light and goes dark graphite at a
+  // grazing angle; the smooth clear coat on top adds sharp small highlights of the lamps.
+  const coat = { clearcoat: 1, clearcoatRoughness: .03 };
+  const faceSatin = lacquer ? material(0x9a9c9b, .38, .92, { envMapIntensity: .9, ...coat })
+    : material(0x5a5b57, .34, .55, { envMapIntensity: 1.1 });
+  const faceWall = lacquer ? material(0x6e706f, .45, .85, { envMapIntensity: .9, clearcoat: .7, clearcoatRoughness: .06 })
+    : material(0x4a4b48, .45, .5, { envMapIntensity: .8, side: THREE.DoubleSide });
+  const lipSatin = lacquer ? material(0xa0a2a1, .34, .92, { envMapIntensity: .9, ...coat })
+    : material(0x5d5e5a, .38, .5, { envMapIntensity: 1.0 });
+  if (lacquer) for (const m of [faceSatin, faceWall, lipSatin]) m.userData.lacquer = true;   // main.js gives them the studio reflection
 
   // Back of the broad ring, between the window edge and the barrel, and the hub ring the spokes
   // grow from around the cap.

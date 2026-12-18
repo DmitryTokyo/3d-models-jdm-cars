@@ -326,11 +326,26 @@ if (ITERATION >= 6) {
 
 if (ITERATION >= 2) {
   const { addDetails } = await import('./details.js');
-  addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2, fenderLine: ITERATION < 4, wheelWell: ITERATION >= 4, rimInside: ITERATION >= 5, valve: ITERATION >= 6, brakes: ITERATION >= 8, realBrakes: ITERATION >= 9, broadSpokes: ITERATION >= 10, domedFace: ITERATION >= 11, photoFace: ITERATION >= 12, spokes: ITERATION >= 8 ? 6 : 5 });
+  addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2, fenderLine: ITERATION < 4, wheelWell: ITERATION >= 4, rimInside: ITERATION >= 5, valve: ITERATION >= 6, brakes: ITERATION >= 8, realBrakes: ITERATION >= 9, broadSpokes: ITERATION >= 10, domedFace: ITERATION >= 11, photoFace: ITERATION >= 12, lacquer: ITERATION >= 13, spokes: ITERATION >= 8 ? 6 : 5 });
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
   scene.environmentIntensity = .7;
   sun.intensity = 1.2;
+  if (ITERATION >= 13) {
+    // The lacquered wheels reflect a studio: a grey room with a few bright soft boxes, so the
+    // clear coat shows sharp lamp highlights as on the wheel photos.
+    const studio = new THREE.Scene();
+    studio.add(new THREE.Mesh(new THREE.BoxGeometry(10, 10, 10), new THREE.MeshBasicMaterial({ color: 0x5e5f61, side: THREE.BackSide })));
+    studio.add(new THREE.Mesh(new THREE.PlaneGeometry(10, 5), new THREE.MeshBasicMaterial({ color: 0x8e8c87 })).translateY(-4.9).rotateX(-Math.PI / 2));
+    for (const [x, y, z, w, h, k] of [[1.5, .4, 4.8, 3.2, 1.1, 10], [-2, 4.5, 2, 3, 1.4, 12], [3, 3, 3.5, 1.2, 2.6, 9], [-3.5, 1.2, 4.6, 1.4, .9, 8], [0, 4.6, -2, 4, .8, 6], [-4.6, 1.5, 0, 1, 2, 5], [4.6, 1, -1.5, 1, 1.6, 4]]) {
+      const lamp = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(k, k, k), side: THREE.DoubleSide }));
+      lamp.position.set(x, y, z);
+      lamp.lookAt(0, 0, 0);
+      studio.add(lamp);
+    }
+    const studioMap = pmrem.fromScene(studio, .01).texture;
+    scene.traverse(o => { if (o.material?.userData?.lacquer) o.material.envMap = studioMap; });
+  }
 }
 if (ITERATION >= 3) {
   const { addFront } = await import(ITERATION >= 4 ? './front4.js' : './front.js');
