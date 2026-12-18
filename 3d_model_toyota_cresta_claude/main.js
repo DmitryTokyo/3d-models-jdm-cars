@@ -172,6 +172,42 @@ function weldNormals(body, parts) {
       nor.setXYZ(j, n.x, n.y, n.z);
     }
   }
+  blurBand(body, parts, join);
+}
+
+// The curvature changes a little at the join and the light shows it as a soft stripe. In a
+// narrow band on both sides the normals are blurred, so the shading runs on without it.
+function blurBand(body, parts, join) {
+  const BAND = .16, SIGMA = .035, CELL = .07;
+  const items = [];
+  const pick = (g, limit) => {
+    const pos = g.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const d = Math.abs(pos.getX(i) - join);
+      if (d < limit) items.push({ g, i, d, p: new THREE.Vector3().fromBufferAttribute(pos, i), n: new THREE.Vector3().fromBufferAttribute(g.attributes.normal, i) });
+    }
+  };
+  pick(body, BAND);
+  parts.forEach(g => pick(g, BAND));
+  const cell = v => Math.floor(v / CELL);
+  const grid = new Map();
+  for (const it of items) {
+    const k = `${cell(it.p.x)},${cell(it.p.y)},${cell(it.p.z)}`;
+    (grid.get(k) ?? grid.set(k, []).get(k)).push(it);
+  }
+  const out = items.map(it => {
+    const sum = new THREE.Vector3();
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+      for (const o of grid.get(`${cell(it.p.x) + dx},${cell(it.p.y) + dy},${cell(it.p.z) + dz}`) ?? []) {
+        const w = Math.exp(-it.p.distanceToSquared(o.p) / (2 * SIGMA * SIGMA));
+        sum.addScaledVector(o.n, w);
+      }
+    }
+    const t = it.d / BAND, weight = 1 - t * t * (3 - 2 * t);
+    return sum.normalize().multiplyScalar(weight).addScaledVector(it.n, 1 - weight).normalize();
+  });
+  items.forEach((it, k) => it.g.attributes.normal.setXYZ(it.i, out[k].x, out[k].y, out[k].z));
+  [body, ...parts].forEach(g => { g.attributes.normal.needsUpdate = true; });
 }
 
 const canvas = document.getElementById('view');
@@ -218,9 +254,9 @@ scene.add(grid);
 // photos are taken from close and low, so they need a separate vertical scale.
 const PHOTOS = '../photos/';
 const VIEWS = {
-  side:  { file: 'cresta-9-side.png', cx: 503, ground: 484, scale: 199, from: [0, 0, 10] },
-  front: { file: 'cresta-6.png', cx: 500, ground: 594, scale: 446, scaleY: 397, from: [-10, 0, 0] },
-  rear:  { file: 'cresta-7.png', cx: 495, ground: 604, scale: 432, scaleY: 398, from: [10, 0, 0] },
+  side:  { file: 'side/cresta-9-side.png', cx: 503, ground: 484, scale: 199, from: [0, 0, 10] },
+  front: { file: 'front/cresta-6.png', cx: 500, ground: 594, scale: 446, scaleY: 397, from: [-10, 0, 0] },
+  rear:  { file: 'rear/cresta-7.png', cx: 495, ground: 604, scale: 432, scaleY: 398, from: [10, 0, 0] },
 };
 
 const perspective = new THREE.PerspectiveCamera(32, 1000 / 668, .1, 100);
