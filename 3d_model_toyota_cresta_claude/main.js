@@ -50,7 +50,40 @@ const blurred = (() => {
   }
   return rows;
 })();
+// From iteration 25 the windscreen, the roof and the rear window follow a smooth curve through the
+// traced points: a cubic spline with continuous curvature. With straight lines between the points
+// every segment was a flat band, and the light showed the roof as a row of strips. The ends keep the
+// slope of their outer segments, so the creases at the base of the windscreen and the rear window stay.
+const CABIN_FROM = 350, CABIN_TO = 825;
+const cabin = (() => {
+  const pts = TOP.filter(([px]) => px >= CABIN_FROM && px <= CABIN_TO);
+  const n = pts.length, x = pts.map(p => p[0]), y = pts.map(p => p[1]);
+  const h = x.slice(1).map((v, i) => v - x[i]);
+  const s0 = (y[1] - y[0]) / h[0], s1 = (y[n - 1] - y[n - 2]) / h[n - 2];
+  // Clamped spline: solve for the second derivatives m (tridiagonal system).
+  const a = [], b = [], c = [], d = [];
+  for (let i = 0; i < n; i++) {
+    const hl = h[i - 1] ?? 0, hr = h[i] ?? 0;
+    const sl = i ? (y[i] - y[i - 1]) / hl : s0, sr = i < n - 1 ? (y[i + 1] - y[i]) / hr : s1;
+    a.push(hl); b.push(2 * (hl + hr)); c.push(hr); d.push(6 * (sr - sl));
+  }
+  for (let i = 1; i < n; i++) {
+    const k = a[i] / b[i - 1];
+    b[i] -= k * c[i - 1]; d[i] -= k * d[i - 1];
+  }
+  const m = new Array(n);
+  m[n - 1] = d[n - 1] / b[n - 1];
+  for (let i = n - 2; i >= 0; i--) m[i] = (d[i] - c[i] * m[i + 1]) / b[i];
+  return px => {
+    let i = 0;
+    while (i < n - 2 && px > x[i + 1]) i++;
+    const t = px - x[i], u = x[i + 1] - px, hi = h[i];
+    return (m[i] * u ** 3 + m[i + 1] * t ** 3) / (6 * hi)
+      + (y[i] / hi - m[i] * hi / 6) * u + (y[i + 1] / hi - m[i + 1] * hi / 6) * t;
+  };
+})();
 function topAt(px) {
+  if (ITERATION >= 25 && px >= CABIN_FROM && px <= CABIN_TO) return toY(cabin(px));
   const raw = lerp(TOP, px);
   const k = Math.min(1, Math.max(0, (SMOOTH_TO + SMOOTH_FADE - px) / SMOOTH_FADE));
   const i = Math.min(999, Math.max(0, Math.floor(px)));
