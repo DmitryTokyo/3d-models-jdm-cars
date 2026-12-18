@@ -297,18 +297,36 @@ function hollowTireGeometry() {
   geometry.computeVertexNormals();
   return geometry;
 }
-const tire = ITERATION >= 5 ? hollowTireGeometry() : solidTireGeometry();
-for (const wx of WHEELS) {
-  for (const z of [-TIRE_Z, TIRE_Z]) {
-    const wheel = new THREE.Mesh(tire, rubber);
-    wheel.position.set(toX(wx), toY(WHEEL_Y), z);
-    scene.add(wheel);
+// Iteration 6 builds the tire in tire.js: the same measured section, cut into a real tread
+// pattern with sidewall lettering, a rim protector rib and contact patch bulge.
+if (ITERATION >= 6) {
+  const { buildRealisticTire } = await import('./tire.js');
+  const { geometry, sidewallMaterial, treadMaterial } = buildRealisticTire({
+    rimRadius: RIM_R / SIDE.scale, tireRadius: TIRE_R / SIDE.scale, width: TIRE_WIDTH,
+    squash: TIRE_SQUASH / SIDE.scale, beadInset: BEAD_INSET, zTread: .09,
+    anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()),
+  });
+  for (const wx of WHEELS) {
+    for (const z of [-TIRE_Z, TIRE_Z]) {
+      const wheel = new THREE.Mesh(geometry, [sidewallMaterial, treadMaterial]);
+      wheel.position.set(toX(wx), toY(WHEEL_Y), z);
+      scene.add(wheel);
+    }
+  }
+} else {
+  const tire = ITERATION >= 5 ? hollowTireGeometry() : solidTireGeometry();
+  for (const wx of WHEELS) {
+    for (const z of [-TIRE_Z, TIRE_Z]) {
+      const wheel = new THREE.Mesh(tire, rubber);
+      wheel.position.set(toX(wx), toY(WHEEL_Y), z);
+      scene.add(wheel);
+    }
   }
 }
 
 if (ITERATION >= 2) {
   const { addDetails } = await import('./details.js');
-  addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2, fenderLine: ITERATION < 4, wheelWell: ITERATION >= 4, rimInside: ITERATION >= 5 });
+  addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2, fenderLine: ITERATION < 4, wheelWell: ITERATION >= 4, rimInside: ITERATION >= 5, valve: ITERATION >= 6 });
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
   scene.environmentIntensity = .7;
@@ -372,11 +390,13 @@ function show(name) {
   }
   photo.hidden = !v || !compare.checked;
   scene.traverse(({ material }) => {
-    if (!material || material === grid.material) return;
-    material.userData.opacity ??= material.opacity;
-    material.transparent = !photo.hidden || material.userData.opacity < 1;
-    material.opacity = material.userData.opacity * (photo.hidden ? 1 : .55);
-    material.needsUpdate = true;
+    for (const m of material ? [].concat(material) : []) {   // a mesh may carry one material per part
+      if (m === grid.material) continue;
+      m.userData.opacity ??= m.opacity;
+      m.transparent = !photo.hidden || m.userData.opacity < 1;
+      m.opacity = m.userData.opacity * (photo.hidden ? 1 : .55);
+      m.needsUpdate = true;
+    }
   });
   grid.visible = !v;
   controls.enabled = !v;

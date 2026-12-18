@@ -41,7 +41,7 @@ function atHeight(table, py) {
   return pa + (pb - pa) * Math.min(1, Math.max(0, (py - a) / (b - a)));
 }
 
-export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false }) {
+export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false }) {
   paint.color.set(0x123f38);
   paint.metalness = .65;
   paint.roughness = .32;
@@ -259,6 +259,14 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
   const rotorGeometry = new THREE.CircleGeometry(.128, 56);
   const rotorHubGeometry = new THREE.CircleGeometry(.062, 40);
   const caliperGeometry = new THREE.CapsuleGeometry(.021, .052, 6, 14);
+  // Valve stem: a short rubber stem with a cap in the window between two spokes, pointing
+  // out of the rim the way the valve sits in photos/wheels/cresta-wheel-2.jpg.
+  const valveRubber = material(0x121315, .82);
+  const valveCapMat = material(0x35383b, .45, .55);
+  const valveStemGeometry = new THREE.CylinderGeometry(.004, .0048, .026, 12).rotateX(Math.PI / 2);
+  const valveCapGeometry = new THREE.CylinderGeometry(.0054, .0054, .006, 12).rotateX(Math.PI / 2);
+  const VALVE_ANGLE = -Math.PI * .3;               // centre of the lower right window
+  const VALVE_RADIUS = R - .052;
 
   for (const px of wheels) {
     for (const side of [1, -1]) {
@@ -287,6 +295,11 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
       step.scale.z = .6;
       const spokeRing = part(spokeRingGeometry, alloy, .0195);
       spokeRing.scale.z = .72;
+      if (valve) {
+        const vx = VALVE_RADIUS * Math.cos(VALVE_ANGLE), vy = VALVE_RADIUS * Math.sin(VALVE_ANGLE);
+        part(valveStemGeometry, valveRubber, .017).position.set(vx, vy, .017);
+        part(valveCapGeometry, valveCapMat, .0315).position.set(vx, vy, .0315);
+      }
       // Five dished spokes, with an opening at the top like the side photo.
       for (let i = 0; i < 5; i++) {
         const spoke = part(spokeGeometryShared, alloy, 0);
