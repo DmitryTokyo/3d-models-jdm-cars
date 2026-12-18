@@ -80,6 +80,9 @@ function section(px) {
 
 // Each station along the car is one closed cross-section ring.
 const ITERATION = Number(document.body.dataset.iteration || 1);
+// From iteration 14 the body behind the rear arch ends higher (photos 7 and 8: the bumper corner is
+// about 0.33 m above the floor there, and the mud flap hangs from it). The side photo traced 0.25 m.
+if (ITERATION >= 14) { BOTTOM[5] = [838, 418]; BOTTOM[6] = [900, 416]; }
 const NOSE = 100;                 // iteration 3 builds its own nose up to this column
 
 function bodyGeometry() {
@@ -326,7 +329,7 @@ if (ITERATION >= 6) {
 
 if (ITERATION >= 2) {
   const { addDetails } = await import('./details.js');
-  addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2, fenderLine: ITERATION < 4, wheelWell: ITERATION >= 4, rimInside: ITERATION >= 5, valve: ITERATION >= 6, brakes: ITERATION >= 8, realBrakes: ITERATION >= 9, broadSpokes: ITERATION >= 10, domedFace: ITERATION >= 11, photoFace: ITERATION >= 12, lacquer: ITERATION >= 13, spokes: ITERATION >= 8 ? 6 : 5 });
+  addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2, fenderLine: ITERATION < 4, wheelWell: ITERATION >= 4, rimInside: ITERATION >= 5, valve: ITERATION >= 6, brakes: ITERATION >= 8, realBrakes: ITERATION >= 9, broadSpokes: ITERATION >= 10, domedFace: ITERATION >= 11, photoFace: ITERATION >= 12, lacquer: ITERATION >= 13, linerInBody: ITERATION >= 14, spokes: ITERATION >= 8 ? 6 : 5 });
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
   scene.environmentIntensity = .7;
@@ -429,7 +432,8 @@ show(view);
 // The camera lives in the address (#cam=x,y,z,tx,ty,tz): a link restores the exact angle,
 // and anyone reading the tab's address sees what the viewer sees.
 const saved = new URLSearchParams(location.hash.slice(1)).get('cam')?.split(',').map(Number);
-if (saved?.length === 6 && saved.every(Number.isFinite) && view === 'free') {
+if ((saved?.length === 6 || saved?.length === 7) && saved.every(Number.isFinite) && view === 'free') {
+  if (saved.length === 7) { perspective.fov = saved[6]; perspective.updateProjectionMatrix(); }   // optional 7th number: vertical field of view
   perspective.position.set(...saved.slice(0, 3));
   controls.target.set(...saved.slice(3));
   controls.update();

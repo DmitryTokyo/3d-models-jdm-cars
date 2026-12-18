@@ -42,7 +42,7 @@ function atHeight(table, py) {
   return pa + (pb - pa) * Math.min(1, Math.max(0, (py - a) / (b - a)));
 }
 
-export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, photoFace = false, lacquer = false, spokes = 5 }) {
+export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, photoFace = false, lacquer = false, linerInBody = false, spokes = 5 }) {
   paint.color.set(0x123f38);
   paint.metalness = .65;
   paint.roughness = .32;
@@ -157,22 +157,96 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
     const well = new THREE.MeshStandardMaterial({ color: 0x17191b, roughness: 1, metalness: 0, envMapIntensity: .35, side: THREE.DoubleSide });   // dark matt plastic liner
     const r = 74.5 / scale;
     for (const px of wheels) {
+      // The liner hides behind the fender: its outer edge stays inside the body at every
+      // station of the arch, as on the front photo, where the arch wall is not seen past the wing.
+      let outer = Infinity;
+      for (let k = -8; k <= 8; k++) outer = Math.min(outer, halfWidth(px + 75 * k / 8, toY(wheelY)));
+      outer = linerInBody ? outer - .02 : .86;   // before iteration 14 the liner stuck out past the wing
+      const inner = .5, len = outer - inner, mid = (outer + inner) / 2;
       for (const side of [1, -1]) {
         const at = [toX(px), toY(wheelY)];
-        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(r, r, .36, 40, 1, true, Math.PI / 2, Math.PI).rotateX(Math.PI / 2), well);
-        barrel.position.set(at[0], at[1], side * .68);
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 40, 1, true, Math.PI / 2, Math.PI).rotateX(Math.PI / 2), well);
+        barrel.position.set(at[0], at[1], side * mid);
         scene.add(barrel);
         const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 40, 0, Math.PI), well);   // upper half, like the barrel
-        disc.position.set(at[0], at[1], side * .5);
+        disc.position.set(at[0], at[1], side * inner);
         scene.add(disc);
         // The arch ends in a vertical step down to the sill; the liner follows it.
-        const drop = toY(wheelY) - toY(446);
         for (const end of [-1, 1]) {
-          const step = new THREE.Mesh(new THREE.PlaneGeometry(.36, drop).rotateY(Math.PI / 2), well);
-          step.position.set(at[0] + end * r, at[1] - drop / 2, side * .68);
+          // From iteration 14 the step ends at the underside of the body, so no dark block
+          // hangs out under the bumper: the black parts under the car are the mud flaps below.
+          const low = linerInBody ? Math.max(toY(446), section(px + end * 74.5).bottom) : toY(446);
+          const drop = Math.max(.001, toY(wheelY) - low);
+          const step = new THREE.Mesh(new THREE.PlaneGeometry(len, drop).rotateY(Math.PI / 2), well);
+          step.position.set(at[0] + end * r, at[1] - drop / 2, side * mid);
           scene.add(step);
         }
       }
+    }
+  }
+
+  // Rear mud flaps (photos 7 and 8): a flat black rubber plate hangs from the underside of the
+  // body right behind each rear tire, as wide as the tire, with rounded lower corners, and
+  // wraps a little round the tire towards its outer edge.
+  if (linerInBody) {
+    // Worn dark-grey rubber: a fine speckle and a few pale scuffs, lighter towards the bottom edge.
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 256;
+    const g = canvas.getContext('2d');
+    g.fillStyle = '#2b2c2d'; g.fillRect(0, 0, 256, 256);
+    let seed = 7;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 2600; i++) { const v = 30 + rnd() * 42; g.fillStyle = `rgba(${v},${v},${v + 2},.55)`; g.fillRect(rnd() * 256, rnd() * 256, 1 + rnd() * 2, 1 + rnd() * 2); }
+    for (let i = 0; i < 26; i++) { g.strokeStyle = `rgba(120,118,112,${.1 + rnd() * .14})`; g.lineWidth = 1 + rnd() * 2; g.beginPath(); const x = rnd() * 256, y = 100 + rnd() * 156; g.moveTo(x, y); g.lineTo(x + rnd() * 40 - 20, y + rnd() * 30); g.stroke(); }
+    const dust = g.createLinearGradient(0, 120, 0, 256); dust.addColorStop(0, 'rgba(110,106,98,0)'); dust.addColorStop(1, 'rgba(110,106,98,.28)');
+    g.fillStyle = dust; g.fillRect(0, 0, 256, 256);
+    const rubberMap = new THREE.CanvasTexture(canvas);
+    rubberMap.colorSpace = THREE.SRGBColorSpace;
+    rubberMap.wrapS = rubberMap.wrapT = THREE.RepeatWrapping;
+    rubberMap.repeat.set(1 / .21, 1 / .135);   // the extruded outline has uv in metres
+    rubberMap.offset.y = 1;                   // the bottom edge gets the dust
+    const rubber = new THREE.MeshStandardMaterial({ map: rubberMap, roughness: .88, metalness: 0, side: THREE.DoubleSide });
+    const px = wheels[wheels.length - 1];
+    const gap = 78;                                    // px behind the hub: a hand behind the tire (radius 67.3)
+    const x0 = toX(px + gap);
+    const bodyBottom = section(px + gap).bottom;
+    const top = bodyBottom + .02;                       // about .35: measured on photo 8 with the model's camera fitted to it
+    // Outline measured on photo 8: the model's camera was fitted to the photo (wheels and
+    // spoiler ends), and the flap corners were cast from it onto the flap plane. The flap is
+    // 0.21 m wide and 0.135 m high at its outer edge; its top edge slopes down towards the car
+    // (the painted lip covers it), the bottom is flat and short at the inner side, and a long
+    // diagonal rounds the lower outer corner.
+    const H = .135, W = .21, zIn = .628, SLOPE = .076;
+    const shape = new THREE.Shape();
+    shape.moveTo(0, -SLOPE); shape.lineTo(W, 0); shape.lineTo(W, -.065);
+    shape.quadraticCurveTo(.16, -H, .06, -H); shape.lineTo(0, -H); shape.lineTo(0, -SLOPE);
+    for (const side of [1, -1]) {
+      const geometry = new THREE.ExtrudeGeometry(shape, { depth: .012, bevelEnabled: false, curveSegments: 8 });
+      geometry.translate(0, 0, -.006);
+      const pos = geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const u = pos.getX(i) / W;                     // 0 at the inner edge, 1 at the outer edge
+        pos.setZ(i, pos.getZ(i) - .035 * u * u);        // the outer edge curls forward, round the tire
+      }
+      geometry.computeVertexNormals();
+      geometry.rotateY(-Math.PI / 2);                  // plate faces the rear; shape x runs across the car
+      // Between the high rear arch of the model and the flap: the lower edge of the body, bent
+      // down in body colour over the flap's sloping top edge, as the painted bumper corner is on the photo.
+      const lipTop = bodyBottom + .03 - top;
+      const lipShape = new THREE.Shape();
+      lipShape.moveTo(0, -SLOPE); lipShape.lineTo(W, 0); lipShape.lineTo(W, lipTop); lipShape.lineTo(0, lipTop); lipShape.lineTo(0, -SLOPE);
+      const lipGeometry = new THREE.ExtrudeGeometry(lipShape, { depth: .012, bevelEnabled: false });
+      lipGeometry.translate(0, 0, -.006);
+      lipGeometry.rotateY(-Math.PI / 2);
+      const lip = new THREE.Mesh(lipGeometry, paint);
+      lip.position.set(x0 + .004, top, side * zIn);
+      lip.scale.z = side;
+      scene.add(lip);
+      const flap = new THREE.Mesh(geometry, rubber);
+      flap.position.set(x0, top, side * zIn);
+      flap.rotation.z = .1;                            // the bottom kicks out to the rear a little
+      flap.scale.z = side;                             // mirror for the far side
+      scene.add(flap);
     }
   }
 
