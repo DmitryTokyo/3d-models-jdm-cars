@@ -70,13 +70,22 @@ function section(px) {
   return { top, bottom, crown, edge: top - crown };
 }
 
+// The bonnet is one panel with a raised middle. Two soft ridges run from the cowl and
+// close in towards the grille; they die out before the nose, so the panel flows onto it.
+const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+function bonnet(px, t) {
+  const along = smooth(105, 200, px) * (1 - smooth(270, 322, px));
+  const ridge = .34 + .3 * smooth(105, 320, px);
+  return .022 * along * (1 - smooth(ridge - .14, ridge + .14, Math.abs(t)));
+}
+
 // Each station along the car is one closed cross-section ring.
 const ITERATION = Number(document.body.dataset.iteration || 1);
 const NOSE = 100;                 // iteration 3 builds its own nose up to this column
 
 function bodyGeometry() {
   const start = ITERATION === 3 ? NOSE : 30;
-  const STATIONS = 420, ROWS = 36, ACROSS = 16;
+  const STATIONS = 420, ROWS = 36, ACROSS = 48;
   const rings = [];
   for (let i = 0; i <= STATIONS; i++) {
     const px = start + (976 - start) * i / STATIONS;
@@ -90,7 +99,7 @@ function bodyGeometry() {
     const wTop = halfWidth(px, edge);
     for (let a = 1; a < ACROSS; a++) {              // crowned top
       const t = 1 - 2 * a / ACROSS;
-      ring.push([x, edge + crown * Math.sqrt(1 - t * t), wTop * t]);
+      ring.push([x, edge + crown * Math.sqrt(1 - t * t) + bonnet(px, t), wTop * t]);
     }
     for (let r = ROWS; r >= 0; r--) {               // left side, downwards
       const y = bottom + (edge - bottom) * r / ROWS;
