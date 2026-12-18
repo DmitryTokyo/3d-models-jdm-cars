@@ -62,7 +62,7 @@ function atHeight(table, py) {
   return pa + (pb - pa) * Math.min(1, Math.max(0, (py - a) / (b - a)));
 }
 
-export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, photoFace = false, lacquer = false, linerInBody = false, screenFrom = 325, screenReach = .9, wrapScreen = false, spokes = 5, flatSeams = false, sideLine = true, smoothWindows = false, pillarScreen = false }) {
+export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, photoFace = false, lacquer = false, linerInBody = false, screenFrom = 325, screenReach = .9, wrapScreen = false, spokes = 5, flatSeams = false, sideLine = true, smoothWindows = false, pillarScreen = false, shapedMirrors = false }) {
   paint.color.set(0x123f38);
   paint.metalness = .65;
   paint.roughness = .32;
@@ -134,6 +134,67 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
     mesh.position.set(...position);
     scene.add(mesh);
     return mesh;
+  }
+
+  // Loft a closed contour through successive sections. Repeat the first and
+  // last control points across the seam so the highlight crosses it smoothly.
+  function loft(side, mat, outline, sections, point) {
+    const loop = smoothRun([outline.at(-1), ...outline, outline[0], outline[1]], 5).slice(5, -6);
+    const vertices = [], indices = [], n = loop.length;
+    sections.forEach((section, row) => {
+      loop.forEach(([u, v], j) => {
+        const [x, y, z] = point(section, u, v);
+        vertices.push(toX(x), toY(y), side * z);
+        if (!row) return;
+        const a = (row - 1) * n + j, b = (row - 1) * n + (j + 1) % n;
+        indices.push(a, b, a + n, b, b + n, a + n);
+      });
+    });
+    if (side < 0) indices.reverse();
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    add(geometry, mat, [0, 0, 0]);
+  }
+
+  function doorMirror(side) {
+    // Front photo 6, from the inner shoulder across the roof to the
+    // squared outer end. The bottom rises slightly away from the door.
+    const profile = [[-.96,-.36],[-.64,-.86],[-.19,-1],[.51,-.97],
+      [.85,-.73],[.99,-.22],[.98,.47],[.79,.76],[.26,.92],
+      [-.51,1],[-.85,.91],[-.99,.55]];
+    // Side photo 9 sets the nose and lip. Sweep the outer end back to
+    // turn the glass toward the cabin, as seen from behind in photo 8.
+    const cross = ([x, width, height, drop], u, v) => [
+      x + 5 * width * u, 279.5 + drop + 12 * height * v, .902 + .111 * width * u
+    ];
+    loft(side, paint, profile, [
+      [356,0,0,4],[356.4,.23,.25,3.8],[358,.48,.51,3],
+      [361,.69,.73,2],[365,.85,.89,1],[370,.95,.97,.3],
+      [376,1,1,0],[384,1,1,0],[386,.985,.985,0],
+      [387,.96,.95,0],[387.2,.93,.91,0],[387,.91,.88,0]
+    ], cross);
+    loft(side, black, profile, [
+      [387,.91,.88,0],[386.7,.89,.85,0],[385,.88,.84,0],[384,.78,.74,0],[384,0,0,0]
+    ], cross);
+    const silver = material(0x95a8b2, .065, .92);
+    loft(side, silver, profile, [
+      [384.3,.86,.81,0],[385,.855,.805,0],[385.25,.84,.79,0],
+      [385.6,.6,.56,0],[386,0,0,0]
+    ], cross);
+
+    // The triangular sail follows the sloping pillar. A short painted
+    // support flares out underneath the housing.
+    const sail = [[341,292],[348,295],[379,294],[382,290],[381,266],[377,265],[355,281]];
+    loft(side, paint, sail, [[-.03,1],[.012,1],[.019,.94],[.022,0]],
+      ([depth,k], u, v) => {
+        const x = 367 + k * (u - 367), y = 286 + k * (v - 286);
+        return [x,y,halfWidth(x,toY(y)) + depth];
+      });
+    const foot = [[-1,0],[-.82,.84],[.66,1],[1,.46],[.97,-.67],[.6,-1],[-.77,-.9]];
+    loft(side, paint, foot, [[.718,15,9],[.765,14,7],[.806,12,5],[.857,11,4],[.866,9,3],[.868,0,0]],
+      ([z,w,h], u,v) => [369 + w*u, 288 + h*v, z]);
   }
 
   const windows = smoothWindows ? [FRONT_WINDOW_SMOOTH, REAR_WINDOW_SMOOTH] : [FRONT_WINDOW, REAR_WINDOW];
@@ -260,7 +321,9 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
     for (const px of [495, 711]) add(new THREE.CapsuleGeometry(.018, .13, 4, 8).rotateZ(Math.PI / 2), chrome,
       sidePoint(px, 320, side, .008));
     // Mirrors.
-    if (pillarScreen) {
+    if (shapedMirrors) {
+      doorMirror(side);
+    } else if (pillarScreen) {
       // From iteration 28 the mirror has the size and place of the side photo cresta-9: columns
       // 340 to 392, rows 267 to 296. It is 26 cm long and covers the foot of the A-pillar in front of
       // the window. The front is round and the rear, where the glass is, is blunt.
