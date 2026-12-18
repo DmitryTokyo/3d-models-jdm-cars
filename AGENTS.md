@@ -49,3 +49,7 @@ Notes:
   `opencode run -m <model>#<variant>` accepts any variant name without an error, so it proves nothing.
 - Two agents in one folder edit the same files. For a parallel run, use `orca worktree create --agent`.
 - Tell the user the model, the tab title and the start time. When the run ends, compare time and result.
+
+## Reports
+
+- Do not write that you did not push to the remote repository. The user knows this.
