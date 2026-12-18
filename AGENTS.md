@@ -8,6 +8,9 @@
   - Map `three/addons/` to `node_modules/three/examples/jsm/`.
   - Serve the page from the repository root, for example with `python3 -m http.server`. ES modules do not load from
     `file://`.
+  - `python3 -m http.server` lets the browser cache `.js` and `.css` files, so a reload can show old code.
+    Prefer a server that sends `Cache-Control: no-store`, for example `.tmp/serve.py <port>` (a subclass of
+    `SimpleHTTPRequestHandler` that adds this header).
 - Prioritize visual quality, smooth animations, and attention to detail.
 - Make the result responsive and visually appealing.
 - Add meaningful interactions where appropriate.
@@ -23,3 +26,26 @@
   Do not use other folders on the computer. Create `.tmp/` if it is missing.
 - Delete your temporary files when you no longer need them. Do not delete files of other agents.
 - Choose the project structure and number of files yourself.
+## Run another agent or model
+
+To run another agent (for example a sub-agent with a different model), start it in an Orca terminal tab.
+Do not use `nohup` or a hidden background process. The user must see the agent work.
+
+1. List the models: `opencode models`. Example id: `opencode-go/deepseek-v4.1-flash`.
+2. Put the prompt in `.tmp/<name>-prompt.txt`. Write a wrapper `.tmp/<name>-run.sh` (`chmod +x`):
+   `cd <repo root>`, then `opencode run --auto --thinking -m <model> "$(cat .tmp/<name>-prompt.txt)"`,
+   then `echo "FINISHED $(date +%s)"`. A file avoids quoting problems.
+3. Save the start time: `date +%s > .tmp/<name>-start`.
+4. Start the tab:
+   `orca terminal create --worktree path:<repo root> --title "<name>" --command ".tmp/<name>-run.sh" --keep-open --focus --json`.
+   Keep the `handle` from the answer.
+5. Watch it: `orca terminal read --terminal <handle>`. The run is finished when the output shows `FINISHED`.
+   Check the result with `git status` and `git diff`.
+
+Notes:
+- `orca agent launch --agent opencode ...` fails with `agent_launch_pane_already_live` when the first pane
+  of the workspace is busy. Use `orca terminal create` instead.
+- `orca agent launch --effort` is refused for `deepseek-v4.1-flash` (no effort levels). The model runs with its default.
+  `opencode run -m <model>#<variant>` accepts any variant name without an error, so it proves nothing.
+- Two agents in one folder edit the same files. For a parallel run, use `orca worktree create --agent`.
+- Tell the user the model, the tab title and the start time. When the run ends, compare time and result.
