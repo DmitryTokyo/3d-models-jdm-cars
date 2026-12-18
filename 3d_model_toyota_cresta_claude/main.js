@@ -70,13 +70,18 @@ function section(px) {
   return { top, bottom, crown, edge: top - crown };
 }
 
-// The bonnet is one panel with a raised middle. Two soft ridges run from the cowl and
-// close in towards the grille; they die out before the nose, so the panel flows onto it.
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+// The bonnet is one panel with two soft ridges. They start at the cowl corners and close in
+// towards the grille; the middle between them is a little lower. Both die out before the
+// front edge, so the panel flows onto the nose.
 function bonnet(px, t) {
-  const along = smooth(105, 200, px) * (1 - smooth(270, 322, px));
-  const ridge = .34 + .3 * smooth(105, 320, px);
-  return .014 * along * (1 - smooth(ridge - .26, ridge + .26, Math.abs(t)));
+  const along = smooth(110, 215, px) * (1 - smooth(292, 324, px));
+  const d = Math.abs(t);
+  const centre = .56 + .09 * smooth(110, 320, px);          // ridge position, share of the half width
+  const ridge = Math.exp(-(((d - centre) / .17) ** 2));
+  const hollow = 1 - smooth(.1, centre, d);
+  return along * (.017 * ridge - .006 * hollow);
 }
 
 // Each station along the car is one closed cross-section ring.
@@ -208,7 +213,7 @@ scene.add(grid);
 
 // Each flat view maps world meters onto the pixels of its photo. The front and rear
 // photos are taken from close and low, so they need a separate vertical scale.
-const PHOTOS = '../3d%20model%20toyota%20cresta/photos/';
+const PHOTOS = '../photos/';
 const VIEWS = {
   side:  { file: 'cresta-9-side.png', cx: 503, ground: 484, scale: 199, from: [0, 0, 10] },
   front: { file: 'cresta-6.png', cx: 500, ground: 594, scale: 446, scaleY: 397, from: [-10, 0, 0] },
