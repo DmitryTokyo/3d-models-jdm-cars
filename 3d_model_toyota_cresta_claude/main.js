@@ -255,9 +255,9 @@ function show(name) {
   grid.visible = !v;
   controls.enabled = !v;
   document.getElementById('overlay').hidden = !v;
-  for (const b of document.querySelectorAll('button')) b.classList.toggle('active', b.dataset.view === view);
+  for (const b of document.querySelectorAll('button[data-view]')) b.classList.toggle('active', b.dataset.view === view);
 }
-for (const b of document.querySelectorAll('button')) b.addEventListener('click', () => show(b.dataset.view));
+for (const b of document.querySelectorAll('button[data-view]')) b.addEventListener('click', () => show(b.dataset.view));
 compare.addEventListener('change', () => show(view));
 
 new ResizeObserver(() => renderer.setSize(canvas.clientWidth, canvas.clientHeight, false)).observe(canvas);
@@ -281,6 +281,14 @@ controls.addEventListener('change', () => {
     const cam = [...perspective.position.toArray(), ...controls.target.toArray()].map(round).join(',');
     history.replaceState(null, '', `#cam=${cam}`);
   });
+});
+const copy = document.getElementById('copy');
+copy?.addEventListener('click', async () => {
+  const text = location.href;
+  try { await navigator.clipboard.writeText(text); }
+  catch { const box = Object.assign(document.createElement('textarea'), { value: text }); document.body.append(box); box.select(); document.execCommand('copy'); box.remove(); }
+  copy.textContent = 'Скопировано';
+  setTimeout(() => { copy.textContent = 'Копировать ракурс'; }, 1500);
 });
 renderer.setAnimationLoop(() => {
   controls.update();
