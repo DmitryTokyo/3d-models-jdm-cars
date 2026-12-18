@@ -326,7 +326,7 @@ if (ITERATION >= 6) {
 
 if (ITERATION >= 2) {
   const { addDetails } = await import('./details.js');
-  addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2, fenderLine: ITERATION < 4, wheelWell: ITERATION >= 4, rimInside: ITERATION >= 5, valve: ITERATION >= 6, brakes: ITERATION >= 8, spokes: ITERATION >= 8 ? 6 : 5 });
+  addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2, fenderLine: ITERATION < 4, wheelWell: ITERATION >= 4, rimInside: ITERATION >= 5, valve: ITERATION >= 6, brakes: ITERATION >= 8, realBrakes: ITERATION >= 9, spokes: ITERATION >= 8 ? 6 : 5 });
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
   scene.environmentIntensity = .7;

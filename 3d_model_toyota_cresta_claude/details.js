@@ -41,7 +41,7 @@ function atHeight(table, py) {
   return pa + (pb - pa) * Math.min(1, Math.max(0, (py - a) / (b - a)));
 }
 
-export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, spokes = 5 }) {
+export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, spokes = 5 }) {
   paint.color.set(0x123f38);
   paint.metalness = .65;
   paint.roughness = .32;
@@ -349,6 +349,88 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
     return g.translate(0, 0, DISC_Z - .052);
   })();
   const CALIPER_AT = 1.0;
+
+  // Iteration 9 (realBrakes): parts in real proportions. Rim-local units are 1/1.07 of a metre
+  // (RIM_SCALE), so a 276 mm disc is r .129 here. The disc face is 4-5 cm behind the backs of the
+  // spokes, the caliper is a thick block over the disc edge with its outer face 2 cm behind the
+  // spokes and 2 cm clear of the barrel, and a dark dust shield closes the view behind the disc.
+  // Light falls off with depth: vertex colours darken the barrel, the shield and the caliper.
+  const B9 = { DISC_R: .129, HAT_R: .072, DISC_Z: -.040, DISC_T: .021, CAL_RI: .104, CAL_RO: .160, CAL_A: .62, CAL_FRONT: -.013, CAL_BACK: -.084, SHIELD_Z: -.090 };
+  const depthShade = (geometry, zNear, zFar, near, far) => {
+    const { position } = geometry.attributes, colors = [];
+    const a = new THREE.Color(near), b = new THREE.Color(far), c = new THREE.Color();
+    for (let i = 0; i < position.count; i++) {
+      const t = Math.min(1, Math.max(0, (zNear - position.getZ(i)) / (zNear - zFar)));
+      c.copy(a).lerp(b, Math.pow(t, .8));
+      colors.push(c.r, c.g, c.b);
+    }
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    return geometry;
+  };
+  const sector = (ri, ro, a0, a1, z0, z1, bevel = .004) => {
+    const shape = new THREE.Shape(), steps = 20;
+    for (let i = 0; i <= steps; i++) { const a = a0 + (a1 - a0) * i / steps; shape[i ? 'lineTo' : 'moveTo'](ro * Math.cos(a), ro * Math.sin(a)); }
+    for (let i = steps; i >= 0; i--) { const a = a0 + (a1 - a0) * i / steps; shape.lineTo(ri * Math.cos(a), ri * Math.sin(a)); }
+    const depth = z1 - z0 - 2 * bevel;
+    return new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3, curveSegments: 1 })
+      .translate(0, 0, z0 + bevel);
+  };
+  function disc9Texture() {
+    // RingGeometry maps UVs over the outer radius: the canvas edge is the disc edge.
+    const c = document.createElement('canvas');
+    c.width = c.height = 512;
+    const g = c.getContext('2d'), hat = 256 * B9.HAT_R / B9.DISC_R;
+    g.fillStyle = '#5b4a3c';                                   // rust on the parts the pads miss
+    g.fillRect(0, 0, 512, 512);
+    const band = g.createRadialGradient(256, 256, hat + 8, 256, 256, 246);
+    band.addColorStop(0, '#5d5853'); band.addColorStop(.5, '#6b6762'); band.addColorStop(1, '#5c5752');
+    g.fillStyle = band;
+    g.beginPath(); g.arc(256, 256, 246, 0, Math.PI * 2); g.arc(256, 256, hat + 8, 0, Math.PI * 2, true); g.fill();
+    for (let i = 0; i < 220; i++) {                            // concentric scoring from the pads
+      const r = hat + 10 + Math.random() * (234 - hat), v = 70 + Math.random() * 60;
+      g.strokeStyle = `rgba(${v},${v - 3},${v - 6},${.12 + Math.random() * .22})`;
+      g.lineWidth = .6 + Math.random() * 1.8;
+      g.beginPath(); g.arc(256, 256, r, 0, Math.PI * 2); g.stroke();
+    }
+    for (let i = 0; i < 5000; i++) {                           // light surface rust
+      g.fillStyle = `rgba(${120 + Math.random() * 30},${70 + Math.random() * 20},40,${Math.random() * .09})`;
+      g.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+  const b9 = realBrakes ? {
+    discFace: new THREE.RingGeometry(B9.HAT_R, B9.DISC_R, 72, 1),
+    discEdge: depthShade(new THREE.CylinderGeometry(B9.DISC_R, B9.DISC_R, B9.DISC_T, 72, 2, true).rotateX(Math.PI / 2).translate(0, 0, B9.DISC_Z - B9.DISC_T / 2), B9.DISC_Z, B9.DISC_Z - B9.DISC_T, 0x6a625a, 0x2a2622),
+    hat: new THREE.CylinderGeometry(B9.HAT_R - .004, B9.HAT_R, .028, 56, 1, true).rotateX(Math.PI / 2).translate(0, 0, B9.DISC_Z + .014),
+    hatFace: new THREE.CircleGeometry(B9.HAT_R - .004, 56).translate(0, 0, B9.DISC_Z + .028),
+    caliper: depthShade(sector(B9.CAL_RI, B9.CAL_RO, -B9.CAL_A, B9.CAL_A, B9.CAL_BACK, B9.CAL_FRONT, .007), B9.CAL_FRONT, B9.CAL_BACK, 0xa8a8a8, 0x262626),
+    caliperRib: sector(B9.CAL_RI + .014, B9.CAL_RO - .012, -.40, .40, B9.CAL_FRONT - .004, B9.CAL_FRONT + .004, .003),
+    bracket: depthShade(sector(B9.CAL_RI + .006, B9.CAL_RO - .004, -B9.CAL_A - .22, B9.CAL_A + .22, B9.CAL_BACK + .004, B9.DISC_Z - B9.DISC_T - .004, .003), B9.DISC_Z, B9.CAL_BACK, 0x707070, 0x262626),
+    pinBoot: new THREE.CylinderGeometry(.009, .011, .022, 14).rotateX(Math.PI / 2),
+    shield: depthShade(new THREE.CylinderGeometry(R - .034, B9.DISC_R + .006, .030, 72, 3, true).rotateX(Math.PI / 2).translate(0, 0, B9.SHIELD_Z + .015), B9.SHIELD_Z + .03, B9.SHIELD_Z, 0x2a2b2c, 0x0c0d0d),
+    shieldBack: new THREE.CircleGeometry(R - .030, 72).translate(0, 0, B9.SHIELD_Z - .002),
+    barrel: depthShade(new THREE.CylinderGeometry(R - .0315, R - .0315, .102, 72, 8, true).rotateX(Math.PI / 2).translate(0, 0, .008 - .051), .006, -.094, 0x8a8c89, 0x111213),
+  } : null;
+  const b9Mat = realBrakes ? {
+    disc: material(0x9a9690, .7, .25, { map: disc9Texture(), envMapIntensity: .18 }),
+    discEdge: material(0xffffff, .65, .5, { vertexColors: true, envMapIntensity: .3 }),
+    hat: material(0x4a4440, .7, .4, { envMapIntensity: .25 }),
+    caliper: material(0x6a6b6a, .62, .35, { vertexColors: true, envMapIntensity: .45 }),   // matt grey casting, as in the photo
+    caliperRib: material(0x505150, .58, .35, { envMapIntensity: .45 }),
+    bracket: material(0x8a7660, .8, .3, { vertexColors: true, envMapIntensity: .2 }),     // rusty steel bracket
+    boot: material(0x161718, .85, .05),
+    shield: material(0xffffff, 1, 0, { vertexColors: true, envMapIntensity: .05, specularIntensity: .15 }),
+    shieldBack: material(0x0b0c0c, 1, 0, { envMapIntensity: .05, specularIntensity: .1 }),
+    barrel: material(0xffffff, .42, .55, { vertexColors: true, envMapIntensity: .55 }),
+  } : null;
+  // The cavity behind the spokes gets a fraction of the room light: no shadows are rendered,
+  // so each part's colour is scaled by how much light reaches its depth.
+  if (realBrakes) {
+    const reach = { disc: .55, discEdge: .5, hat: .45, caliper: .7, caliperRib: .7, bracket: .5, shield: .3 };
+    for (const [key, k] of Object.entries(reach)) b9Mat[key].color.multiplyScalar(k);
+  }
   const bleedGeometry = new THREE.CylinderGeometry(.0045, .0045, .016, 10).rotateY(Math.PI / 2);
 
   // Domed centre cap with a softly rounded edge, only a few millimetres proud of the spoke roots.
@@ -386,7 +468,26 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
         rim.add(mesh);
         return mesh;
       };
-      if (brakes) {
+      if (realBrakes) {
+        part(b9.discFace, b9Mat.disc, B9.DISC_Z);
+        part(b9.discEdge, b9Mat.discEdge, 0);
+        part(b9.hat, b9Mat.hat, 0);
+        part(b9.hatFace, b9Mat.hat, 0);
+        part(b9.shield, b9Mat.shield, 0);
+        part(b9.shieldBack, b9Mat.shieldBack, 0);
+        for (const [geometry, mat] of [[b9.bracket, b9Mat.bracket], [b9.caliper, b9Mat.caliper], [b9.caliperRib, b9Mat.caliperRib]]) {
+          part(geometry, mat, 0).rotation.z = CALIPER_AT;   // upper right window, like on the car
+        }
+        for (const end of [-1, 1]) {                        // rubber boots of the two guide pins
+          const a = CALIPER_AT + end * (B9.CAL_A + .12), r = (B9.CAL_RI + B9.CAL_RO) / 2;
+          const boot = part(b9.pinBoot, b9Mat.boot, B9.DISC_Z - B9.DISC_T - .012);
+          boot.position.x = r * Math.cos(a);
+          boot.position.y = r * Math.sin(a);
+        }
+        const bleed = part(bleedGeometry, hatMat, B9.CAL_FRONT - .02);
+        bleed.position.set((B9.CAL_RO - .004) * Math.cos(CALIPER_AT + .35), (B9.CAL_RO - .004) * Math.sin(CALIPER_AT + .35), 0);
+        bleed.rotation.z = CALIPER_AT + .35;
+      } else if (brakes) {
         part(discFaceGeometry, discMat, DISC_Z);
         part(discEdgeGeometry, discEdgeMat, 0);
         part(hatGeometry, hatMat, 0);
@@ -408,7 +509,8 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
         caliper.rotation.z = -Math.PI / 2;
       }
       // Inner barrel wall and the single casting flange the spokes blend into.
-      part(brakes ? deepBarrelGeometry : barrelGeometry, brakes ? barrelLit : barrel, brakes ? -.0395 : -.019);
+      if (realBrakes) part(b9.barrel, b9Mat.barrel, 0);
+      else part(brakes ? deepBarrelGeometry : barrelGeometry, brakes ? barrelLit : barrel, brakes ? -.0395 : -.019);
       part(flangeGeometry, flangeAlloy, 0);
       if (brakes) {
         // Behind the wheel is the car, not the far wheel: the inner wall of the arch (dark
