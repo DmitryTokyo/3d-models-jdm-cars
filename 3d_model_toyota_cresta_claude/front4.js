@@ -454,7 +454,7 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pi
   // The layer fades out as the surface turns away from the camera.
   fogSmear.onBeforeCompile = shader => {
     shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>',
-      'diffuseColor.a *= smoothstep(.6, .95, abs(dot(normal, normalize(vViewPosition))));\n#include <opaque_fragment>');
+      'diffuseColor.a *= smoothstep(.25, 1., abs(dot(normal, normalize(vViewPosition))));\n#include <opaque_fragment>');
   };
   function fogLamp(flip) {
     const at = points => flip(points);
