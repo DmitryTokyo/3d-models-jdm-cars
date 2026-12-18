@@ -262,6 +262,26 @@ compare.addEventListener('change', () => show(view));
 
 new ResizeObserver(() => renderer.setSize(canvas.clientWidth, canvas.clientHeight, false)).observe(canvas);
 show(view);
+
+// The camera lives in the address (#cam=x,y,z,tx,ty,tz): a link restores the exact angle,
+// and anyone reading the tab's address sees what the viewer sees.
+const saved = new URLSearchParams(location.hash.slice(1)).get('cam')?.split(',').map(Number);
+if (saved?.length === 6 && saved.every(Number.isFinite) && view === 'free') {
+  perspective.position.set(...saved.slice(0, 3));
+  controls.target.set(...saved.slice(3));
+  controls.update();
+}
+let pending = false;
+controls.addEventListener('change', () => {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => {
+    pending = false;
+    const round = v => +v.toFixed(2);
+    const cam = [...perspective.position.toArray(), ...controls.target.toArray()].map(round).join(',');
+    history.replaceState(null, '', `#cam=${cam}`);
+  });
+});
 renderer.setAnimationLoop(() => {
   controls.update();
   renderer.render(scene, VIEWS[view] && !(ITERATION === 3 && view === 'front') ? flat : perspective);
