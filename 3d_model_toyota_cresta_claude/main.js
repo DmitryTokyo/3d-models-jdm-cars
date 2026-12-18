@@ -76,7 +76,7 @@ const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a
 function bonnet(px, t) {
   const along = smooth(105, 200, px) * (1 - smooth(270, 322, px));
   const ridge = .34 + .3 * smooth(105, 320, px);
-  return .022 * along * (1 - smooth(ridge - .14, ridge + .14, Math.abs(t)));
+  return .014 * along * (1 - smooth(ridge - .26, ridge + .26, Math.abs(t)));
 }
 
 // Each station along the car is one closed cross-section ring.
@@ -135,21 +135,34 @@ function bodyGeometry() {
   return geometry;
 }
 
-// Two meshes meet at the join. Each computed its own normals, so the light breaks there;
-// vertices at the same place get the same averaged normal.
-function weldNormals(a, b) {
-  const pa = a.attributes.position, na = a.attributes.normal;
-  const pb = b.attributes.position, nb = b.attributes.normal;
-  const seam = [];
-  for (let j = 0; j < pb.count; j++) if (Math.abs(pb.getX(j) - toX(NOSE)) < .004) seam.push(j);
-  const sum = new THREE.Vector3();
-  for (let i = 0; i < pa.count && pa.getX(i) < toX(NOSE) + 1e-4; i++) {
-    for (const j of seam) {
-      if (Math.hypot(pa.getY(i) - pb.getY(j), pa.getZ(i) - pb.getZ(j)) > .012) continue;
-      sum.set(na.getX(i) + nb.getX(j), na.getY(i) + nb.getY(j), na.getZ(i) + nb.getZ(j)).normalize();
-      na.setXYZ(i, sum.x, sum.y, sum.z);
-      nb.setXYZ(j, sum.x, sum.y, sum.z);
+// The nose and the body are separate meshes, so each computed its own normals and the light
+// breaks along every seam. Vertices at the same place get one averaged normal.
+function weldNormals(body, parts) {
+  const key = (g, i) => [0, 1, 2].map(k => Math.round(g.attributes.position.getComponent(i, k) * 1e4)).join();
+  const groups = new Map();
+  for (const g of parts) {                                  // identical vertices of the nose parts
+    for (let i = 0; i < g.attributes.position.count; i++) {
+      const k = key(g, i);
+      (groups.get(k) ?? groups.set(k, []).get(k)).push([g, i]);
     }
+  }
+  const sum = new THREE.Vector3();
+  const average = list => {
+    sum.set(0, 0, 0);
+    for (const [g, i] of list) sum.add(new THREE.Vector3().fromBufferAttribute(g.attributes.normal, i));
+    sum.normalize();
+    for (const [g, i] of list) g.attributes.normal.setXYZ(i, sum.x, sum.y, sum.z);
+  };
+  groups.forEach(average);
+  const join = toX(NOSE);                                   // the body ring meets the nose
+  const pa = body.attributes.position;
+  const seam = [];
+  for (const g of parts) for (let j = 0; j < g.attributes.position.count; j++) {
+    if (Math.abs(g.attributes.position.getX(j) - join) < .004) seam.push([g, j]);
+  }
+  for (let i = 0; i < pa.count && pa.getX(i) < join + 1e-4; i++) {
+    const near = seam.filter(([g, j]) => Math.hypot(pa.getY(i) - g.attributes.position.getY(j), pa.getZ(i) - g.attributes.position.getZ(j)) < .012);
+    if (near.length) average([[body, i], ...near]);
   }
 }
 
@@ -186,8 +199,8 @@ if (ITERATION >= 2) {
 }
 if (ITERATION === 3) {
   const { addFront } = await import('./front.js');
-  const { shell } = addFront({ scene, paint, toX, toY, halfWidth, section, join: NOSE });
-  weldNormals(body, shell.geometry);
+  const { shell, strips } = addFront({ scene, paint, toX, toY, halfWidth, section, join: NOSE });
+  weldNormals(body, [shell, ...strips].map(m => m.geometry));
 }
 
 const grid = new THREE.GridHelper(10, 20, 0x55606d, 0x2c333c);

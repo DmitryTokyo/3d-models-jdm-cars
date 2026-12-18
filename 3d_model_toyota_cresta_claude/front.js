@@ -97,12 +97,10 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, join }) {
   const shell = surface((u, v) => nose(share(u), bottom + (topAtShare(share(u)) - bottom) * v), paint, 260, 150);
   shell.geometry.userData.half = width;
   cutOpenings(shell.geometry, [LAMP, flipped(LAMP), POCKET, flipped(POCKET), SLOT, flipped(SLOT), INTAKE]);
-  for (const y of [() => bottom, topAtShare]) {
-    surface((u, v) => {
-      const s = share(u), p = nose(s, y(s));
-      return p.setX(p.x + (back - p.x) * v);
-    }, paint, 160, 4);
-  }
+  const strips = [() => bottom, topAtShare].map(y => surface((u, v) => {
+    const s = share(u), p = nose(s, y(s));
+    return p.setX(p.x + (back - p.x) * v);
+  }, paint, 260, 4));
 
   // Filled outline in photo pixels, wrapped onto the nose.
   function patch(outline, mat, lift, uvOf) {
@@ -285,5 +283,5 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, join }) {
   plate.position.copy(front);
   plate.rotation.y = -Math.PI / 2;
   scene.add(plate);
-  return { shell };
+  return { shell, strips };
 }
