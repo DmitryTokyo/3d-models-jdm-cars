@@ -13,6 +13,8 @@ const WHEEL_Y = 423, ARCH_R = 75;
 // Wheel outline traced on the side photo (cresta-9-wheel-contours.png): the tire radius is
 // 67.3 px around the hub and the bottom is flattened by 5.8 px at the ground (py 484.5).
 const TIRE_R = 67.3, TIRE_SQUASH = 5.8;
+// The rim edge traced on the same file is 46.1 px from the hub.
+const RIM_R = 46.1;
 // Tyre width: the real 205/55R16 is 205 mm, or 0.2194 m at the scale of the traced wheel
 // (67.3 px / 199 px/m against the real 315.95 mm radius). The outer sidewall stays at z .855.
 const TIRE_WIDTH = .2194, TIRE_Z = .855 - TIRE_WIDTH / 2;
@@ -230,9 +232,9 @@ const body = bodyGeometry();
 scene.add(new THREE.Mesh(body, paint));
 
 const rubber = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: .9 });
-// Tire cross-section: a circle of TIRE_R, smoothly flattened near the ground contact,
-// extruded across the tread width.
-function tireGeometry() {
+// Up to iteration 4 the tire is a solid extrusion across the tread width: a circle of TIRE_R,
+// smoothly flattened near the ground contact.
+function solidTireGeometry() {
   const r = TIRE_R / SIDE.scale, squash = TIRE_SQUASH / SIDE.scale;
   const profile = [];
   for (let i = 0; i < 72; i++) {
@@ -244,7 +246,58 @@ function tireGeometry() {
   geometry.translate(0, 0, -TIRE_WIDTH / 2);
   return geometry;
 }
-const tire = tireGeometry();
+
+// Iteration 5 follows the wheel photo (photos/wheels/cresta-wheel-4.png): the tire is hollow
+// and its bead meets the rim lip level with the lip face, BEAD_INSET behind the widest point
+// of the sidewall. From the bead the sidewall bows out to that widest point in a shallow
+// bulge, then rolls over the shoulder into the tread. The section is revolved around the
+// axle; at the ground the tread flattens by TIRE_SQUASH while the bead stays round.
+const BEAD_INSET = .008;                    // 8 mm from the bead to the widest point of the sidewall
+function hollowTireGeometry() {
+  const rBead = RIM_R / SIDE.scale, rOut = TIRE_R / SIDE.scale;
+  const squash = TIRE_SQUASH / SIDE.scale, half = TIRE_WIDTH / 2;
+  const span = rOut - rBead, uMid = .4, uShoulder = .78;
+  const zTread = .09;                       // half the tread width, tire-local z
+  const section = [];
+  for (let i = 0; i <= 10; i++) {           // sidewall: shallow bulge from the bead to the shoulder
+    const u = uShoulder * i / 10;
+    section.push([rBead + span * u, half - BEAD_INSET * ((u - uMid) / uMid) ** 2]);
+  }
+  const [rs, zs] = section.at(-1);
+  const slope = -2 * BEAD_INSET * (uShoulder - uMid) / (uMid * uMid * span);   // dz/dr at the shoulder start
+  const p1 = [rs + .009, zs + slope * .009], p2 = [rOut, zTread + .007], p3 = [rOut, zTread];
+  for (let i = 1; i <= 6; i++) {            // shoulder: cubic Bezier round to the tread edge
+    const t = i / 6, s = 1 - t;
+    section.push([0, 1].map(k => s ** 3 * [rs, zs][k] + 3 * s * s * t * p1[k] + 3 * s * t * t * p2[k] + t ** 3 * p3[k]));
+  }
+  for (let i = 1; i <= 4; i++) section.push([rOut, zTread * (1 - i / 4)]);     // tread across to the centre
+  // Closed loop round the section: the outer face, back along the inner face, then the hole for the rim.
+  const loop = [...section.map(([r, z]) => [r, -z]), ...section.slice(0, -1).reverse()];
+  const ANGLES = 96, SIZE = loop.length;
+  const positions = [], index = [];
+  for (let i = 0; i < ANGLES; i++) {
+    const a = i * Math.PI * 2 / ANGLES, cos = Math.cos(a), sin = Math.sin(a);
+    const flat = sin > 0 ? squash * sin ** 10 : 0;
+    for (const [rho, z] of loop) {
+      const u = Math.min(1, Math.max(0, (rho - rBead) / span));
+      const r = rho - flat * u * u;         // the bead keeps its circle, the tread flattens
+      positions.push(r * cos, -r * sin, z);
+    }
+  }
+  for (let i = 0; i < ANGLES; i++) {
+    for (let j = 0; j < SIZE; j++) {
+      const a = i * SIZE + j, b = i * SIZE + (j + 1) % SIZE;
+      const c = ((i + 1) % ANGLES) * SIZE + j, d = ((i + 1) % ANGLES) * SIZE + (j + 1) % SIZE;
+      index.push(a, b, c, b, d, c);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(index);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+const tire = ITERATION >= 5 ? hollowTireGeometry() : solidTireGeometry();
 for (const wx of WHEELS) {
   for (const z of [-TIRE_Z, TIRE_Z]) {
     const wheel = new THREE.Mesh(tire, rubber);
@@ -255,7 +308,7 @@ for (const wx of WHEELS) {
 
 if (ITERATION >= 2) {
   const { addDetails } = await import('./details.js');
-  addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2, fenderLine: ITERATION < 4, wheelWell: ITERATION >= 4 });
+  addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2, fenderLine: ITERATION < 4, wheelWell: ITERATION >= 4, rimInside: ITERATION >= 5 });
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
   scene.environmentIntensity = .7;
