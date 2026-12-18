@@ -1,0 +1,47 @@
+// All iterations of the model. index.html shows one of them: ?it=N, or the latest without it.
+// `model` is the AI model that made the iteration; an empty string shows "не указана".
+const ITERATIONS = [
+  { title: 'силуэт кузова', model: 'Sonnet 5.5, средние усилия' },
+  { title: 'окна, швы и колёса', model: 'Sonnet 5.5, средние усилия' },
+  { title: 'передок', model: 'Sonnet 5.5, средние усилия' },
+  { title: 'метки, арки колёс', model: 'Sonnet 5.5, средние усилия' },
+  { title: 'шины и диски', model: 'Sonnet 5.5, средние усилия' },
+  { title: 'реалистичные шины', model: 'DeepSeek, максимальные усилия' },
+  { title: 'светлое помещение', model: 'Sonnet 5.5, средние усилия' },
+  { title: 'тормозной диск в колесе', model: 'Opus 5.5, средние усилия' },
+  { title: 'тормоза в реальных размерах', model: 'Opus 5.5, средние усилия' },
+  { title: 'спицы в пропорциях фото', model: 'Opus 5.5, средние усилия' },
+  { title: 'выпуклый диск, спицы на ободе', model: 'Opus 5.5, средние усилия' },
+  { title: 'диск по фото на машине', model: 'Opus 5.5, средние усилия' },
+];
+
+// Runs before main.js (a module runs after the page is parsed), so main.js reads the
+// iteration from body[data-iteration] as before.
+(() => {
+  const latest = ITERATIONS.length;
+  const asked = Number(new URLSearchParams(location.search).get('it'));
+  const n = Number.isInteger(asked) && asked >= 1 && asked <= latest ? asked : latest;
+  const { title, model } = ITERATIONS[n - 1];
+  document.body.dataset.iteration = n;
+  document.body.toggleAttribute('data-light', n >= 7);   // iteration 7 moved the car into a light room
+  document.title = `Cresta JZX90 — итерация ${n}: ${title}`;
+
+  document.getElementById('it-number').textContent = `Итерация ${n} из ${latest}`;
+  document.getElementById('it-title').textContent = title;
+  const modelLabel = document.getElementById('it-model');
+  modelLabel.textContent = model || 'не указана';
+  modelLabel.classList.toggle('unknown', !model);
+
+  // Another iteration loads the same page with its number and keeps the camera from the address.
+  const pick = document.getElementById('it-pick');
+  pick.replaceChildren(...ITERATIONS.map((it, i) => new Option(`${i + 1}. ${it.title}${it.model ? ` — ${it.model}` : ''}`, i + 1, false, i + 1 === n)).reverse());
+  pick.addEventListener('change', () => { location.href = `?it=${pick.value}${location.hash}`; });
+  const go = (id, to) => {
+    const link = document.getElementById(id);
+    link.hidden = to < 1 || to > latest;
+    link.href = `?it=${to}`;
+    link.addEventListener('click', e => { e.preventDefault(); location.href = `?it=${to}${location.hash}`; });
+  };
+  go('it-prev', n - 1);
+  go('it-next', n + 1);
+})();

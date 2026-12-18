@@ -1,7 +1,7 @@
 html, body { margin: 0; height: 100%; }
 body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
   background: radial-gradient(circle at 50% 35%, #2b333d, #101317 75%); color: #dfe5ec; font: 14px system-ui, sans-serif; }
-#stage { position: relative; width: min(100vw, calc((100vh - 70px) * 1000 / 668)); aspect-ratio: 1000 / 668; }
+#stage { position: relative; width: min(100vw, calc((100vh - 140px) * 1000 / 668)); aspect-ratio: 1000 / 668; }
 #stage img, #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 #stage canvas { touch-action: none; }
 nav { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }
@@ -16,8 +16,18 @@ a { color: #9fc4e8; text-decoration: none; }
 #stage #marks.drawing { pointer-events: auto; cursor: crosshair; touch-action: none; user-select: none; }
 #marks div { position: absolute; border: 2px solid #ff3b4e; border-radius: 6px; box-shadow: 0 0 0 1px rgba(0,0,0,.45); pointer-events: none; }
 
-/* Iteration 7: light room, so the page around the canvas is light too */
-body:is([data-iteration="7"], [data-iteration="8"], [data-iteration="9"], [data-iteration="10"], [data-iteration="11"], [data-iteration="12"]) { background: radial-gradient(circle at 50% 35%, #f4f2ee, #d9d6cf 80%); color: #2a2d31; }
-body:is([data-iteration="7"], [data-iteration="8"], [data-iteration="9"], [data-iteration="10"], [data-iteration="11"], [data-iteration="12"]) button { background: #fbfaf8; border-color: #bdb8ae; }
-body:is([data-iteration="7"], [data-iteration="8"], [data-iteration="9"], [data-iteration="10"], [data-iteration="11"], [data-iteration="12"]) button.active { background: #2a2d31; color: #fbfaf8; }
-body:is([data-iteration="7"], [data-iteration="8"], [data-iteration="9"], [data-iteration="10"], [data-iteration="11"], [data-iteration="12"]) a { color: #2a5f94; }
+/* Iteration and model of the shown version, with a list of all iterations */
+#about { display: flex; align-items: center; gap: 12px; padding: 6px 8px 6px 14px; border: 1px solid #46515e; border-radius: 14px; background: #1b2027; }
+#about strong { font-size: 16px; }
+#about #it-title { opacity: .75; }
+#about #it-model.unknown { opacity: .55; font-style: italic; }
+#about > a { font-size: 18px; padding: 2px 6px; }
+#about > a[hidden] { visibility: hidden; display: inline; }
+#about select { padding: 6px 10px; border: 1px solid #46515e; border-radius: 10px; background: inherit; color: inherit; font: inherit; max-width: 44vw; }
+
+/* Iteration 7 and later: light room, so the page around the canvas is light too */
+body[data-light] { background: radial-gradient(circle at 50% 35%, #f4f2ee, #d9d6cf 80%); color: #2a2d31; }
+body[data-light] button, body[data-light] #about { background: #fbfaf8; border-color: #bdb8ae; }
+body[data-light] #about select { border-color: #bdb8ae; }
+body[data-light] button.active { background: #2a2d31; color: #fbfaf8; }
+body[data-light] a { color: #2a5f94; }

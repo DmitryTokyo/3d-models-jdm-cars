@@ -5,7 +5,7 @@ reference wheel photos. Do not touch the body, nose, lights or tire unless a whe
 
 ## Where things are
 
-- Current model page: `3d_model_toyota_cresta_claude/index6.html` (iteration 6, loads `main.js`,
+- Current model page: `3d_model_toyota_cresta_claude/index.html?it=6` (iteration 6, loads `main.js`,
   which imports `details.js` and `tire.js`).
 - Rim geometry and materials: `3d_model_toyota_cresta_claude/details.js`, section
   "Five-spoke alloy wheels" (function `addDetails`, roughly lines 178-322).
@@ -150,4 +150,4 @@ reference wheel photos. Do not touch the body, nose, lights or tire unless a whe
 
 - HTML/CSS/vanilla JS + Three.js only; no external libraries, no external assets for textures.
 - Temp files/scripts/screenshots go in `.tmp/` only; do not leave temp files in project folders.
-- Keep the existing iteration pages (`index.html` ... `index6.html`) working.
+- Keep the existing iterations (`index.html?it=1` ... `index.html?it=6`) working.
