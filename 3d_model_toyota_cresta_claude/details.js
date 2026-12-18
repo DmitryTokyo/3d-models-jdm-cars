@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // All outlines are in pixels of the side photo cresta-9, as in main.js.
 const FRONT_WINDOW = [[366,292],[385,271],[410,248],[436,230],[465,223],[533,221],[521,290]];
@@ -41,7 +42,7 @@ function atHeight(table, py) {
   return pa + (pb - pa) * Math.min(1, Math.max(0, (py - a) / (b - a)));
 }
 
-export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, spokes = 5 }) {
+export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, photoFace = false, spokes = 5 }) {
   paint.color.set(0x123f38);
   paint.metalness = .65;
   paint.roughness = .32;
@@ -360,6 +361,130 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
     ...flangeProfile.slice(13),
   ];
   const flangeGeometry = latheGeometry(domedFace ? domedFlangeProfile : broadSpokes ? broadFlangeProfile : flangeProfile, flangeAlloy).geometry;
+  // Iteration 12 (photoFace): the face as on the on-car photo. One cast face with six large
+  // rounded triangular windows and rounded spokes, a flat cap a few millimetres proud of it and
+  // a thin proud lip. Window sizes are measured on the photo as a share of the visible rim radius RV:
+  // inner apex at .45, flanks almost radial, outer edge at .82, 37 degrees wide over most of
+  // its length. Window centres are 24 degrees clockwise from 12 o'clock, then every 60 degrees.
+  const RV = R + LIP_R;
+  const PF = { FRONT: .0205, FIRST: 24, EDGE: .002, DOME: .008, DOME_IN: .100, DOME_OUT: .178, ROLL: .006, ROLL_W: .018 };
+  const WINDOW_HALF = [[.452, 0], [.462, 3.5], [.48, 6.5], [.50, 8.8], [.55, 12.6], [.60, 15.0], [.65, 16.7],
+    [.70, 17.8], [.75, 18.5], [.785, 18.8], [.805, 17.6], [.816, 13.5], [.821, 7], [.822, 0]];
+  function windowOutline(centerDeg, grow) {
+    const polar = [...WINDOW_HALF.map(([r, d]) => [r, -d]), ...WINDOW_HALF.slice(1, -1).reverse()];
+    const toXY = ([rr, d]) => {
+      const a = (centerDeg + d) * Math.PI / 180;
+      return new THREE.Vector3(rr * RV * Math.sin(a), rr * RV * Math.cos(a), 0);
+    };
+    const pts = new THREE.CatmullRomCurve3(polar.map(toXY), true, 'centripetal').getSpacedPoints(140).slice(0, -1);
+    // The front edge is `grow` outside the measured dark opening: the rounded edge fills that strip.
+    const c = pts.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(pts.length);
+    return pts.map((p, i) => {
+      const t = pts[(i + 1) % pts.length].clone().sub(pts[(i - 1 + pts.length) % pts.length]);
+      const n = new THREE.Vector2(t.y, -t.x).normalize();
+      if (n.x * (p.x - c.x) + n.y * (p.y - c.y) < 0) n.negate();
+      return new THREE.Vector2(p.x + n.x * grow, p.y + n.y * grow);
+    });
+  }
+  // The face is slightly convex (cresta-wheel-3.jpg): it is flat over the outer ring and rises by
+  // DOME towards the hub, and every spoke has a rounded crown that rolls down by ROLL into the
+  // windows. The mesh is built on rays from the hub, so the window edges stay exact: each ray
+  // carries the face from the cap to the window and from the window to the outer ring.
+  function photoDomeFaceGeometry() {
+    const outlines = Array.from({ length: 6 }, (_, k) => windowOutline(PF.FIRST + 60 * k, PF.EDGE));
+    const RA = .077, RB = R - .016, NA = 36, NB = 26, RAYS = 1440;
+    const rays = [];
+    for (let i = 0; i < RAYS; i++) {
+      const a = 2 * Math.PI * i / RAYS, dx = Math.sin(a), dy = Math.cos(a), ts = [];
+      for (const o of outlines) {
+        for (let j = 0; j < o.length; j++) {
+          const p = o[j], q = o[(j + 1) % o.length], ex = q.x - p.x, ey = q.y - p.y;
+          const den = dx * ey - dy * ex;
+          if (Math.abs(den) < 1e-12) continue;
+          const t = (p.x * ey - p.y * ex) / den, u = (p.x * dy - p.y * dx) / den;
+          if (t > 0 && u >= 0 && u < 1) ts.push(t);
+        }
+      }
+      rays.push({ dx, dy, hit: ts.length >= 2, rin: Math.min(...ts), rout: Math.max(...ts) });
+    }
+    // Rays between windows close the face at a radius that blends between the window tips.
+    for (let i = 0; i < RAYS; i++) {
+      if (rays[i].hit) continue;
+      let b = i, f = i;
+      while (!rays[(b - 1 + RAYS) % RAYS].hit) b--;
+      while (!rays[(f + 1) % RAYS].hit) f++;
+      const A = rays[(b - 1 + RAYS) % RAYS], B = rays[(f + 1) % RAYS], t = (i - b + 1) / (f - b + 2);
+      rays[i].rin = rays[i].rout = ((A.rin + A.rout) / 2) * (1 - t) + ((B.rin + B.rout) / 2) * t;
+    }
+    const distToWindow = (x, y) => {
+      let best = Infinity;
+      for (const o of outlines) {
+        for (let j = 0; j < o.length; j++) {
+          const p = o[j], q = o[(j + 1) % o.length], ex = q.x - p.x, ey = q.y - p.y;
+          const t = Math.max(0, Math.min(1, ((x - p.x) * ex + (y - p.y) * ey) / (ex * ex + ey * ey)));
+          const d = (x - p.x - t * ex) ** 2 + (y - p.y - t * ey) ** 2;
+          if (d < best) best = d;
+        }
+      }
+      return Math.sqrt(best);
+    };
+    const smooth = t => { const x = Math.min(1, Math.max(0, t)); return x * x * (3 - 2 * x); };
+    const base = r => PF.FRONT + PF.DOME * (1 - smooth((r - PF.DOME_IN) / (PF.DOME_OUT - PF.DOME_IN)));
+    const height = (x, y, r) => {
+      const d = distToWindow(x, y);
+      const s = Math.max(0, 1 - d / PF.ROLL_W);
+      return base(r) - PF.ROLL * (1 - Math.sqrt(1 - s * s));
+    };
+    const positions = [], indices = [], M = NA + NB;
+    for (const ray of rays) {
+      for (let j = 0; j < M; j++) {
+        const r = j < NA ? RA + (ray.rin - RA) * j / (NA - 1) : ray.rout + (RB - ray.rout) * (j - NA) / (NB - 1);
+        const x = r * ray.dx, y = r * ray.dy;
+        positions.push(x, y, (j === NA - 1 || j === NA) && ray.hit ? base(r) - PF.ROLL : height(x, y, r));
+      }
+    }
+    for (let i = 0; i < RAYS; i++) {
+      const n = (i + 1) % RAYS;
+      for (let j = 0; j < M - 1; j++) {
+        if (j === NA - 1) continue;   // the window lies between the inner and the outer part
+        const a = i * M + j, b = n * M + j, c = i * M + j + 1, d = n * M + j + 1;
+        indices.push(a, b, c, b, d, c);
+      }
+    }
+    const face = new THREE.BufferGeometry();
+    face.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    face.setIndex(indices);
+    face.computeVertexNormals();
+    // Window walls: from the rolled edge straight back into the casting.
+    const wall = [], wallIdx = [];
+    for (let i = 0; i < RAYS; i++) {
+      const n = (i + 1) % RAYS;
+      if (!rays[i].hit || !rays[n].hit) continue;
+      for (const j of [NA - 1, NA]) {
+        const k = wall.length / 3;
+        for (const idx of [i * M + j, n * M + j]) {
+          const x = positions[idx * 3], y = positions[idx * 3 + 1], z = positions[idx * 3 + 2];
+          wall.push(x, y, z, x, y, PF.FRONT - .022);
+        }
+        wallIdx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
+      }
+    }
+    const walls = new THREE.BufferGeometry();
+    walls.setAttribute('position', new THREE.Float32BufferAttribute(wall, 3));
+    walls.setIndex(wallIdx);
+    walls.computeVertexNormals();
+    return { face, walls };
+  }
+  const photoFaceGeoms = photoFace ? photoDomeFaceGeometry() : null;
+  // Flat ring from the plate to a thin lip that stands a few millimetres proud.
+  const photoFlangeGeometry = latheGeometry([
+    [R - .024, PF.FRONT - .003], [R - .018, PF.FRONT], [R - .0155, PF.FRONT + .0005], [R - .013, .0222],
+    [R - .0105, .0240], ...flangeProfile.slice(13),
+  ], flangeAlloy, 120).geometry;
+  const faceSatin = material(0x5a5b57, .34, .55, { envMapIntensity: 1.1 });
+  const faceWall = material(0x4a4b48, .45, .5, { envMapIntensity: .8, side: THREE.DoubleSide });
+  const lipSatin = material(0x5d5e5a, .38, .5, { envMapIntensity: 1.0 });
+
   // Back of the broad ring, between the window edge and the barrel, and the hub ring the spokes
   // grow from around the cap.
   const ringBackGeometry = new THREE.RingGeometry(WIN_OUT - .001, R - .031, 72, 1);
@@ -383,7 +508,8 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
     const g = new THREE.ExtrudeGeometry(shape, { depth: .046, bevelEnabled: true, bevelSize: .004, bevelThickness: .004, bevelSegments: 2, curveSegments: 1 });
     return g.translate(0, 0, DISC_Z - .052);
   })();
-  const CALIPER_AT = 1.0;
+  const CALIPER_AT = photoFace ? .1 : 1.0;   // iteration 12: in the window at 3 o'clock, as on the photo
+  const BARREL_R = photoFace ? R - .026 : R - .0315;   // iteration 12: the large windows reach out to the barrel
 
   // Iteration 9 (realBrakes): parts in real proportions. Rim-local units are 1/1.07 of a metre
   // (RIM_SCALE), so a 276 mm disc is r .129 here. The disc face is 4-5 cm behind the backs of the
@@ -445,8 +571,8 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
     bracket: depthShade(sector(B9.CAL_RI + .006, B9.CAL_RO - .004, -B9.CAL_A - .22, B9.CAL_A + .22, B9.CAL_BACK + .004, B9.DISC_Z - B9.DISC_T - .004, .003), B9.DISC_Z, B9.CAL_BACK, 0x707070, 0x262626),
     pinBoot: new THREE.CylinderGeometry(.009, .011, .022, 14).rotateX(Math.PI / 2),
     shield: depthShade(new THREE.CylinderGeometry(R - .034, B9.DISC_R + .006, .030, 72, 3, true).rotateX(Math.PI / 2).translate(0, 0, B9.SHIELD_Z + .015), B9.SHIELD_Z + .03, B9.SHIELD_Z, 0x2a2b2c, 0x0c0d0d),
-    shieldBack: new THREE.CircleGeometry(R - .030, 72).translate(0, 0, B9.SHIELD_Z - .002),
-    barrel: depthShade(new THREE.CylinderGeometry(R - .0315, R - .0315, .102, 72, 8, true).rotateX(Math.PI / 2).translate(0, 0, .008 - .051), .006, -.094, 0x8a8c89, 0x111213),
+    shieldBack: new THREE.CircleGeometry(BARREL_R + .001, 72).translate(0, 0, B9.SHIELD_Z - .002),
+    barrel: depthShade(new THREE.CylinderGeometry(BARREL_R, BARREL_R, .102, 72, 8, true).rotateX(Math.PI / 2).translate(0, 0, .008 - .051), .006, -.094, 0x8a8c89, 0x111213),
   } : null;
   const b9Mat = realBrakes ? {
     disc: material(0x9a9690, .7, .25, { map: disc9Texture(), envMapIntensity: .18 }),
@@ -475,6 +601,14 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
     [.062, .0226], [.050, .02285], [.036, .0230], [.020, .02308], [.008, .0231], [0, .02312],
   ];
   const capGeometry = latheGeometry(capProfile, capAlloy, 56).geometry;
+  // Iteration 12: the cap is a flat disc with a small rounded edge, 4-5 mm proud of the plate.
+  const CAP_TOP = .0252;
+  const photoCapGeometry = latheGeometry([[CAP_R, .010], [CAP_R, .0226], [CAP_R - .0008, .0238], [CAP_R - .0024, .0246],
+    [CAP_R - .005, .0250], [.050, .0251], [0, CAP_TOP]], capAlloy, 96).geometry;
+  // A small chrome emblem on a dark oval, about a quarter of the cap width.
+  const emblemChrome = material(0xd4d7da, .14, 1, { envMapIntensity: 1.3 });
+  const emblemBack = material(0x1b1c1e, .5, .3);
+  const emblemBackGeometry = new THREE.CircleGeometry(.0225, 40).scale(1, .80, 1);
 
   // Raised three-ellipse Toyota badge, same silver as the cap: about 28% of the cap width.
   const badgeOuter = new THREE.TorusGeometry(.0195, .0032, 10, 40);
@@ -488,8 +622,8 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
   const valveStemGeometry = new THREE.CylinderGeometry(.0040, .0046, .018, 12).rotateX(Math.PI / 2).translate(0, 0, .009);
   const valveCapGeometry = new THREE.CylinderGeometry(.0065, .0065, .007, 16).rotateX(Math.PI / 2).translate(0, 0, .0215);
   const valveTipGeometry = new THREE.SphereGeometry(.0065, 14, 8).scale(1, 1, .28).translate(0, 0, .0248);
-  const VALVE_ANGLE = spokes === 6 ? -Math.PI / 3 : -1.02;                       // lower right window, slightly right of centre
-  const VALVE_RADIUS = broadSpokes ? WIN_OUT - .010 : R - .050;                   // near the flange edge
+  const VALVE_ANGLE = photoFace ? -174 * Math.PI / 180 : spokes === 6 ? -Math.PI / 3 : -1.02;   // iteration 12: left window, as on the photo                       // lower right window, slightly right of centre
+  const VALVE_RADIUS = photoFace ? .170 : broadSpokes ? WIN_OUT - .010 : R - .050;                   // near the flange edge
   const VALVE_TILT = .42;
 
   for (const px of wheels) {
@@ -546,8 +680,12 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
       // Inner barrel wall and the single casting flange the spokes blend into.
       if (realBrakes) part(b9.barrel, b9Mat.barrel, 0);
       else part(brakes ? deepBarrelGeometry : barrelGeometry, brakes ? barrelLit : barrel, brakes ? -.0395 : -.019);
-      part(flangeGeometry, flangeAlloy, 0);
-      if (broadSpokes) {
+      if (photoFace) {
+        part(photoFaceGeoms.face, faceSatin, 0);
+        part(photoFaceGeoms.walls, faceWall, 0);
+        part(photoFlangeGeometry, lipSatin, 0);
+      } else part(flangeGeometry, flangeAlloy, 0);
+      if (broadSpokes && !photoFace) {
         part(ringBackGeometry, flangeAlloy, .004);
         part(hubRingGeometry, alloy, 0);
       }
@@ -581,12 +719,23 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
       }
       // Five spokes with an opening at the top like the side photo; the real wheel has six,
       // one straight up and one straight down as in the studio photos.
-      for (let i = 0; i < spokes; i++) {
+      for (let i = 0; i < (photoFace ? 0 : spokes); i++) {
         const spoke = part(spokeGeometryShared, alloy, 0);
         spoke.rotation.z = spokes === 6 ? i * Math.PI / 3 : -Math.PI / 5 + i * Math.PI * 2 / 5;
       }
       // Domed cap with the raised three-ellipse badge.
-      const lift = domedFace ? DOME : 0;   // cap and badge ride on the domed centre
+      const lift = domedFace && !photoFace ? DOME : 0;   // cap and badge ride on the domed centre
+      if (photoFace) {
+        part(photoCapGeometry, faceSatin, PF.DOME);   // the cap sits on top of the convex face
+        part(emblemBackGeometry, emblemBack, CAP_TOP + PF.DOME + .0002);
+        for (const [geometry, sx, sy, y] of [[badgeOuter, 1, .73, 0], [badgeHoriz, 1, .38, .0016], [badgeVert, .92, 1.66, .0002]]) {
+          const mesh = part(geometry, emblemChrome, CAP_TOP + PF.DOME + .0012);
+          mesh.position.y = y;
+          mesh.scale.set(sx * .9, sy * .9, .5);
+        }
+        scene.add(rim);
+        continue;
+      }
       part(capGeometry, capAlloy, lift);
       const badge = (geometry, z, sx, sy, y = 0) => {
         const mesh = part(geometry, badgeMat, z);

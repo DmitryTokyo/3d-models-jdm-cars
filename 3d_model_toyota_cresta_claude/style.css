@@ -17,7 +17,7 @@ a { color: #9fc4e8; text-decoration: none; }
 #marks div { position: absolute; border: 2px solid #ff3b4e; border-radius: 6px; box-shadow: 0 0 0 1px rgba(0,0,0,.45); pointer-events: none; }
 
 /* Iteration 7: light room, so the page around the canvas is light too */
-body:is([data-iteration="7"], [data-iteration="8"], [data-iteration="9"], [data-iteration="10"], [data-iteration="11"]) { background: radial-gradient(circle at 50% 35%, #f4f2ee, #d9d6cf 80%); color: #2a2d31; }
-body:is([data-iteration="7"], [data-iteration="8"], [data-iteration="9"], [data-iteration="10"], [data-iteration="11"]) button { background: #fbfaf8; border-color: #bdb8ae; }
-body:is([data-iteration="7"], [data-iteration="8"], [data-iteration="9"], [data-iteration="10"], [data-iteration="11"]) button.active { background: #2a2d31; color: #fbfaf8; }
-body:is([data-iteration="7"], [data-iteration="8"], [data-iteration="9"], [data-iteration="10"], [data-iteration="11"]) a { color: #2a5f94; }
+body:is([data-iteration="7"], [data-iteration="8"], [data-iteration="9"], [data-iteration="10"], [data-iteration="11"], [data-iteration="12"]) { background: radial-gradient(circle at 50% 35%, #f4f2ee, #d9d6cf 80%); color: #2a2d31; }
+body:is([data-iteration="7"], [data-iteration="8"], [data-iteration="9"], [data-iteration="10"], [data-iteration="11"], [data-iteration="12"]) button { background: #fbfaf8; border-color: #bdb8ae; }
+body:is([data-iteration="7"], [data-iteration="8"], [data-iteration="9"], [data-iteration="10"], [data-iteration="11"], [data-iteration="12"]) button.active { background: #2a2d31; color: #fbfaf8; }
+body:is([data-iteration="7"], [data-iteration="8"], [data-iteration="9"], [data-iteration="10"], [data-iteration="11"], [data-iteration="12"]) a { color: #2a5f94; }
