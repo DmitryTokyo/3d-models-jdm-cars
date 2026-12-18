@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { gapRibbon } from './hood.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
@@ -82,7 +83,13 @@ const cabin = (() => {
       + (y[i] / hi - m[i] * hi / 6) * u + (y[i + 1] / hi - m[i + 1] * hi / 6) * t;
   };
 })();
+// The rear glass keeps its slope right down to the front edge of the boot.
 function topAt(px) {
+  if (ITERATION >= 40 && px >= 680 && px <= CABIN_TO) {
+    const t = (px-700)/125;
+    const screen = 223 + 56*t - 6*t*t;
+    return toY(THREE.MathUtils.lerp(cabin(px),screen,THREE.MathUtils.smoothstep(px,680,715)));
+  }
   if (ITERATION >= 25 && px >= CABIN_FROM && px <= CABIN_TO) return toY(cabin(px));
   const raw = lerp(TOP, px);
   const k = Math.min(1, Math.max(0, (SMOOTH_TO + SMOOTH_FADE - px) / SMOOTH_FADE));
@@ -98,16 +105,42 @@ function bottomAt(px) {
   }
   return y;
 }
+// Cubic sections share their slopes. The two close samples at the door shoulder
+// keep its highlight narrow while the broad lower panels curve continuously.
+const FLANK = [
+  // height, half width, slope
+  [0,.80,.20], [.2,.84,.20], [.45,.875,.035], [.65,.87,-.085],
+  [.78,.853,-.17], [.82,.842,-.36], [.9,.81,-.49],
+  [1,.75,-.58], [1.15,.67,-.54], [1.28,.60,-.59], [1.4,.52,-.67]
+];
+function flankWidth(y) {
+  let i = 1;
+  while (i < FLANK.length-1 && y > FLANK[i][0]) i++;
+  const [a,w0,m0] = FLANK[i-1], [b,w1,m1] = FLANK[i];
+  const t = (y-a)/(b-a);
+  return w0 + (w1-w0)*t*t*(3-2*t) + (b-a)*t*(1-t)*(m0*(1-t)-m1*t);
+}
+
 // The body narrows towards both ends when seen from above.
 function halfWidth(px, y) {
   const end = Math.min(1, Math.min(px - 30, 976 - px) / 130);
-  return lerp(WIDTH, y) * (.86 + .14 * Math.sin(end * Math.PI / 2));
+  const width = (ITERATION >= 39 ? flankWidth(y) : lerp(WIDTH, y)) * (.86 + .14 * Math.sin(end * Math.PI / 2));
+  if (ITERATION < 34 || px <= 808 || px >= 960) return width;
+  // Fade the bumper shoulder and lower return into the wheel arch (side photo 9).
+  const smooth = THREE.MathUtils.smoothstep;
+  const weight = smooth(px,808,927) * (1-smooth(px,938,960));
+  const py = SIDE.ground - y*SIDE.scale;
+  const line = py - 5 * (1-weight);
+  const shoulder = .024 * smooth(line,343,356) * (1-smooth(line,378,399));
+  const lip = .009 * smooth(line,397,403) - .014 * smooth(line,404,410);
+  return width + weight * (shoulder + lip);
 }
 
 // Vertical extent of the cross-section at one station.
 function section(px) {
   const top = topAt(px), bottom = Math.min(bottomAt(px), top - .02);
-  const crown = Math.min(.045, (top - bottom) / 3);
+  const flatten = ITERATION >= 35 ? THREE.MathUtils.smoothstep(px,895,958) : 0;
+  const crown = Math.min(.045 - .036*flatten, (top - bottom) / 3);
   return { top, bottom, crown, edge: top - crown };
 }
 
@@ -116,19 +149,85 @@ const ITERATION = Number(document.body.dataset.iteration || 1);
 // From iteration 14 the body behind the rear arch ends higher (photos 7 and 8: the bumper corner is
 // about 0.33 m above the floor there, and the mud flap hangs from it). The side photo traced 0.25 m.
 if (ITERATION >= 14) { BOTTOM[5] = [838, 418]; BOTTOM[6] = [900, 416]; }
+// The horizontal crease runs just above the lamps. Keep the last strip nearly vertical.
+if (ITERATION >= 35) TOP.splice(TOP.length-6, 3,
+  [940,278],[950,279],[954,280],[956,282],[962.5,298],[963,299],[963.3,307]);
+else if (ITERATION >= 34) TOP.splice(TOP.length-4, 1, [961,295], [964,302]);
+const rearDrop = ITERATION >= 32 ? .05 : 0;
+if (ITERATION >= 31) {
+  const offset = rearDrop * SIDE.scale;
+  BOTTOM.splice(6, 3, [900, 405 + offset * .65], [937, 398 + offset], [966, 396 + offset]);
+}
 const NOSE = 100;                 // iteration 3 builds its own nose up to this column
+
+// Centres of the painted surrounds in the side photo. The belt line rises towards the rear.
+const handles = ITERATION >= 38 ? [{x:496,y:319,lock:true},{x:711,y:310,lock:false}] : [];
+// Viewed from above, the joint bows slightly towards the rear in the middle.
+function deckX(px,z) {
+  const blend = THREE.MathUtils.smoothstep(px,700,825)*(1-THREE.MathUtils.smoothstep(px,825,905));
+  return toX(px - 10*blend*(z/.67)**2);
+}
+// Trace the finished cross-sections so the gap follows the roll down to the lamps.
+function addBootGaps(columns,rings,rows,across) {
+  const first = columns.indexOf(CABIN_TO), last = columns.indexOf(963.3);
+  const trim = {width:.0065, dark:true};
+  const paths = [[],[]];
+  for (let i = first; i <= last; i++) {
+    const ring = rings[i];
+    const z = .594 + .058 * Math.min(1,(columns[i]-CABIN_TO)/125);
+    let j = rows;
+    while (j < rows+across/2 && ring[j+1][2] > z) j++;
+    const a = new THREE.Vector3(...ring[j]), b = new THREE.Vector3(...ring[j+1]);
+    const point = a.lerp(b,(a.z-z)/(a.z-b.z));
+    paths[0].push(point);
+    paths[1].push(new THREE.Vector3(point.x,point.y,-point.z));
+  }
+  for (const path of paths) {
+    const normals = path.map((p,i) => {
+      const tangent = path[Math.min(i+1,path.length-1)].clone().sub(path[Math.max(0,i-1)]);
+      return new THREE.Vector3(-tangent.y,tangent.x,0).normalize();
+    });
+    gapRibbon(scene,path,normals,trim);
+  }
+  // Close the outline along the seal and just above the light strip.
+  for (const i of [first,last]) {
+    const end = i === first ? 0 : paths[0].length-1;
+    const points = [paths[0][end]];
+    for (const xyz of rings[i].slice(rows,rows+across+1)) {
+      if (Math.abs(xyz[2]) < points[0].z) points.push(new THREE.Vector3(...xyz));
+    }
+    points.push(paths[1][end]);
+    const normal = i === first ? new THREE.Vector3(0,1,0) : new THREE.Vector3(1,0,0);
+    gapRibbon(scene,points,points.map(() => normal),trim);
+  }
+}
 
 function bodyGeometry() {
   const start = ITERATION >= 3 ? NOSE - 1.5 : 30;   // overlaps the nose, so no crack shows
-  const STATIONS = 420, ROWS = 36, ACROSS = 32;
+  const ROWS = ITERATION >= 34 ? 80 : 36, ACROSS = 32;
+  const columns = Array.from({length:421}, (_,i) => start + (976-start)*i/420);
+  if (ITERATION >= 35) {
+    columns.push(...TOP.filter(([x]) => x >= 950 && x <= 963.3).map(([x]) => x));
+    if (ITERATION >= 40) columns.push(CABIN_TO);
+    columns.sort((a,b) => a-b);
+  }
+  const STATIONS = columns.length-1;
   const rings = [];
-  for (let i = 0; i <= STATIONS; i++) {
-    const px = start + (976 - start) * i / STATIONS;
+  for (const px of columns) {
     const { bottom, crown, edge } = section(px);
     const ring = [];
     const x = toX(px);
+    // Clip the lower rows to the wheel opening instead of pulling every row
+    // upwards with the arch. Keep equal heights across the door shoulder.
+    function sideHeight(r) {
+      if (ITERATION < 39) return bottom + (edge-bottom)*r/ROWS;
+      const belt = Math.min(.96,edge-.02);
+      const base = Math.min(toY(lerp(BOTTOM,px)),belt);
+      const y = r <= 64 ? base+(belt-base)*r/64 : belt+(edge-belt)*(r-64)/(ROWS-64);
+      return Math.max(bottom,y);
+    }
     for (let r = 0; r <= ROWS; r++) {               // right side, upwards
-      const y = bottom + (edge - bottom) * r / ROWS;
+      const y = sideHeight(r);
       ring.push([x, y, halfWidth(px, y)]);
     }
     const wTop = halfWidth(px, edge);
@@ -137,19 +236,53 @@ function bodyGeometry() {
       ring.push([x, edge + crown * Math.sqrt(1 - t * t), wTop * t]);
     }
     for (let r = ROWS; r >= 0; r--) {               // left side, downwards
-      const y = bottom + (edge - bottom) * r / ROWS;
+      const y = sideHeight(r);
       ring.push([x, y, -halfWidth(px, y)]);
     }
     const wLow = halfWidth(px, bottom);
     for (let a = 1; a < ACROSS; a++) ring.push([x, bottom, wLow * (2 * a / ACROSS - 1)]);
+    if (ITERATION >= 40 && px > 700 && px < 905) {
+      for (const point of ring) {
+        const blend = THREE.MathUtils.smoothstep(point[1],edge-.08,edge);
+        point[0] = THREE.MathUtils.lerp(x,deckX(px,point[2]),blend);
+      }
+    }
+    // Leave room behind the bumper for the recessed number plate.
+    if (ITERATION >= 31 && px > 937) {
+      for (const point of ring) {
+        const blend = Math.min(1, Math.max(0, (toY(343) - point[1]) / .045));
+        point[0] -= blend * (px - 937) * .62 / SIDE.scale;
+      }
+    }
+    if (ITERATION >= 34 && px > 947) {
+      // Tuck the old end cap behind the lens and the bumper shelf.
+      for (const point of ring) {
+        const py = SIDE.ground - point[1]*SIDE.scale;
+        const inset = ITERATION >= 35 ? THREE.MathUtils.smoothstep(py,306,310) : THREE.MathUtils.smoothstep(py,299,305);
+        const limit = toX(964 + .075*(py-302) - 3*inset);
+        const radius = THREE.MathUtils.smoothstep(px,947,964);
+        const side = THREE.MathUtils.smoothstep(Math.abs(point[2]),.64,.74);
+        point[0] = Math.min(point[0],limit) - .022 * radius * side;
+        point[2] *= 1 - .073 * radius**2 * (ITERATION >= 35 ? .55 + .45*inset : 1);
+      }
+    }
     rings.push(ring);
   }
 
+  if (ITERATION >= 41) addBootGaps(columns,rings,ROWS,ACROSS);
   const size = rings[0].length;
   const positions = rings.flat(2);
   const index = [];
   for (let i = 0; i < STATIONS; i++) {
+    const px = (columns[i] + columns[i+1])/2;
+    const handle = handles.find(h => Math.abs(px-h.x) < 15);
     for (let j = 0; j < size; j++) {
+      // Hide the cut edges under the surround. Leave the recess open on both sides.
+      if (handle && (j < ROWS || (j >= ROWS+ACROSS && j < 2*ROWS+ACROSS))) {
+        const y = (rings[i][j][1] + rings[i+1][j+1][1])/2;
+        const py = SIDE.ground - y*SIDE.scale;
+        if (Math.abs(py-handle.y+.04*(px-handle.x)) < 6.15) continue;
+      }
       const a = i * size + j, b = i * size + (j + 1) % size;
       index.push(a, a + size, b, b, a + size, b + size);
     }
@@ -167,6 +300,29 @@ function bodyGeometry() {
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setIndex(index);
   geometry.computeVertexNormals();
+  if (ITERATION >= 39) {
+    // The arch lifts the bottom of a ring by several centimetres in one step.
+    // Take slopes at fixed x and y instead of averaging those skewed triangles.
+    const normal = new THREE.Vector3();
+    const attribute = geometry.attributes.normal;
+    const h = .002;
+    for (let i = 0; i < columns.length; i++) {
+      const px = columns[i];
+      const weight = 1 - THREE.MathUtils.smoothstep(px,920,936);
+      if (!weight) continue;
+      for (let row = 0; row < ROWS; row++) {
+        const y = rings[i][row][1];
+        const dx = halfWidth(px+h*SIDE.scale,y)-halfWidth(px-h*SIDE.scale,y);
+        const dy = halfWidth(px,y+h)-halfWidth(px,y-h);
+        for (const side of [1,-1]) {
+          const id = i*size + (side === 1 ? row : 2*ROWS+ACROSS-row);
+          normal.set(-dx,-dy,side*2*h).normalize();
+          if (weight < 1) normal.lerp(new THREE.Vector3().fromBufferAttribute(attribute,id),1-weight).normalize();
+          attribute.setXYZ(id,normal.x,normal.y,normal.z);
+        }
+      }
+    }
+  }
   geometry.userData.ringSize = size;
   return geometry;
 }
@@ -363,7 +519,7 @@ if (ITERATION >= 6) {
 
 if (ITERATION >= 2) {
   const { addDetails } = await import('./details.js');
-  addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2, fenderLine: ITERATION < 4, wheelWell: ITERATION >= 4, rimInside: ITERATION >= 5, valve: ITERATION >= 6, brakes: ITERATION >= 8, realBrakes: ITERATION >= 9, broadSpokes: ITERATION >= 10, domedFace: ITERATION >= 11, photoFace: ITERATION >= 12, lacquer: ITERATION >= 13, linerInBody: ITERATION >= 14, screenFrom: ITERATION >= 20 ? 314 : 325, screenReach: ITERATION >= 20 ? 1 : .9, wrapScreen: ITERATION >= 20, spokes: ITERATION >= 8 ? 6 : 5, flatSeams: ITERATION >= 26, sideLine: ITERATION < 27, smoothWindows: ITERATION >= 28, pillarScreen: ITERATION >= 28, shapedMirrors: ITERATION >= 29, rearLights: ITERATION >= 30 });
+  addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2, fenderLine: ITERATION < 4, wheelWell: ITERATION >= 4, rimInside: ITERATION >= 5, valve: ITERATION >= 6, brakes: ITERATION >= 8, realBrakes: ITERATION >= 9, broadSpokes: ITERATION >= 10, domedFace: ITERATION >= 11, photoFace: ITERATION >= 12, lacquer: ITERATION >= 13, linerInBody: ITERATION >= 14, screenFrom: ITERATION >= 20 ? 314 : 325, screenReach: ITERATION >= 20 ? 1 : .9, wrapScreen: ITERATION >= 20, spokes: ITERATION >= 8 ? 6 : 5, flatSeams: ITERATION >= 26, sideLine: ITERATION < 27, smoothWindows: ITERATION >= 28, pillarScreen: ITERATION >= 28, shapedMirrors: ITERATION >= 29, rearLights: ITERATION >= 30, rearBumper: ITERATION >= 31, sculptedSpoiler: ITERATION >= 33, flushRear: ITERATION >= 34, tallerLid: ITERATION >= 35, tourerS: ITERATION >= 36, chromeBadges: ITERATION >= 37, handles, rearDrop, bootGaps: ITERATION >= 41, deckX: ITERATION >= 40 ? deckX : null });
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
   scene.environmentIntensity = .7;

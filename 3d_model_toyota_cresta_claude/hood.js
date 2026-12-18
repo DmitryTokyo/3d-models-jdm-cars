@@ -18,7 +18,7 @@ const LIFT = .0008;
 // A dark ribbon that lies on the paint along a path of surface points. The middle is black: the
 // gap itself, about 3 mm. To both sides it fades out, like the shadow of the panel edges rolling
 // into the gap; on the photos this makes the gap read from far away. The door seams use it too.
-let gapMaterial;
+let gapMaterial, bootMaterial;
 function gap() {
   if (gapMaterial) return gapMaterial;
   const fade = document.createElement('canvas');
@@ -46,11 +46,11 @@ function gap() {
 }
 
 // `points` lie on the paint, `normals` point out of it.
-export function gapRibbon(scene, points, normals) {
+export function gapRibbon(scene, points, normals, { width = WIDTH, dark = false } = {}) {
   const positions = [], uvs = [], index = [];
   points.forEach((p, i) => {
     const t = points[Math.min(i + 1, points.length - 1)].clone().sub(points[Math.max(i - 1, 0)]).normalize();
-    const side = t.cross(normals[i]).normalize().multiplyScalar(WIDTH / 2);
+    const side = t.cross(normals[i]).normalize().multiplyScalar(width / 2);
     const base = p.clone().addScaledVector(normals[i], LIFT);
     positions.push(...base.clone().add(side).toArray(), ...base.clone().sub(side).toArray());
     uvs.push(0, i / points.length, 1, i / points.length);
@@ -61,7 +61,15 @@ export function gapRibbon(scene, points, normals) {
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geometry.setIndex(index);
   geometry.computeVertexNormals();
-  scene.add(new THREE.Mesh(geometry, gap()));
+  const mat = gap();
+  if (dark) {
+    // Keep the recess dark even under the showroom lights.
+    bootMaterial ??= new THREE.MeshBasicMaterial({
+      color: 0x020504, alphaMap: mat.alphaMap, transparent: true, depthWrite: false,
+      side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6
+    });
+    scene.add(new THREE.Mesh(geometry,bootMaterial));
+  } else scene.add(new THREE.Mesh(geometry,mat));
 }
 
 export function addHoodGaps({ scene, front, join, section, halfWidth, toX }) {
