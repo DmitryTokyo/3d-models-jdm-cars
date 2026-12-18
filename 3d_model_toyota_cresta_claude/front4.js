@@ -61,6 +61,29 @@ const LAMP = [[126,282],[160,279],[332,284],[323,340],[170,339],[128,336]];
 // nose compresses many centimetres into a few columns of the front photo, so these are 110-114.
 const LAMP_WIDE = [[110,282],[160,279],[332,284],[323,340],[170,339],[113.5,337]];
 
+// Rounds corners of an outline. `corners` maps a point index to [share of the previous edge,
+// share of the next edge]; each such corner becomes a quadratic curve between those two points.
+function rounded(outline, corners) {
+  return outline.flatMap((c, i) => {
+    if (!corners[i]) return [c];
+    const p = outline[(i + outline.length - 1) % outline.length], n = outline[(i + 1) % outline.length];
+    const [tp, tn] = corners[i];
+    const a = [c[0] + (p[0] - c[0]) * tp, c[1] + (p[1] - c[1]) * tp];
+    const b = [c[0] + (n[0] - c[0]) * tn, c[1] + (n[1] - c[1]) * tn];
+    return Array.from({ length: 9 }, (_, k) => {
+      const t = k / 8, u = 1 - t;
+      return [0, 1].map(j => u * u * a[j] + 2 * u * t * c[j] + t * t * b[j]);
+    });
+  });
+}
+// From iteration 21 the outer end of the corner lamp has soft round corners, as on the photo of
+// the white car (RHD) and on the loose lamps. Near the side one column of the front photo is about
+// a centimetre, so the curves take a few columns and about ten rows.
+const LAMP_SOFT = rounded(LAMP_WIDE, { 0: [.2, .1], 5: [.12, .2] });
+// The amber reflector inside the corner lamp: a large block at the outer end, nearly the full
+// height of the lamp, with soft corners. It follows the outer edge of the lamp.
+const AMBER = rounded([[111,287],[127.5,287],[127.5,332],[114.3,332]], { 0: [.2, .25], 1: [.2, .08], 2: [.08, .2], 3: [.25, .2] });
+
 // Grille: a trapezoid, wider at the bottom. Its sides are also the inner edges of the lamps.
 const GRILLE = [[333,284],[667,284],[676,330],[673,332],[662,335],[338,335],[327,332],[324,330]];
 
@@ -94,9 +117,9 @@ function cutOpenings(geometry, outlines) {
   geometry.setIndex(kept);
 }
 
-export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pixel, join, photoGrille = false, photoIntake = false, photoLip = false, noSeamCords = false, wideCorner = false }) {
+export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pixel, join, photoGrille = false, photoIntake = false, photoLip = false, noSeamCords = false, wideCorner = false, amberInside = false }) {
   const intake = photoIntake ? INTAKE_ROUND : INTAKE;
-  const LAMP_AT = wideCorner ? LAMP_WIDE : LAMP;
+  const LAMP_AT = amberInside ? LAMP_SOFT : wideCorner ? LAMP_WIDE : LAMP;
   const { bottom, edge, crown } = section(join);
   const back = toX(join);
   const width = (y, x = back) => halfWidth(pixel(x), Math.min(y, edge));
@@ -187,6 +210,7 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pi
       return nose(shareAt(fx), heightAt(fy), lift);
     }, mat, nu, 10);
     if (uvOf) photo.forEach(([fx, fy], i) => mesh.geometry.attributes.uv.setXY(i, ...uvOf(fx, fy)));
+    return mesh;
   }
 
   // Raised bead along a line in photo pixels.
@@ -205,8 +229,40 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pi
     scene.add(new THREE.Mesh(new THREE.TubeGeometry(path, vectors.length * 2, radius, 8), mat));
   }
 
+  // Amber lens with small pyramid facets, as on the loose lamps: each diamond is lit on the upper
+  // left and dark on the lower right. The texture repeats once per facet.
+  function diamonds() {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    const g = canvas.getContext('2d');
+    g.fillStyle = '#c05400';
+    g.fillRect(0, 0, 64, 64);
+    const facet = (points, colour) => {
+      g.fillStyle = colour;
+      g.beginPath();
+      points.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
+      g.fill();
+    };
+    // One diamond centred in the tile and quarter diamonds in its corners.
+    for (const [cx, cy] of [[32, 32], [0, 0], [64, 0], [0, 64], [64, 64]]) {
+      const top = [cx, cy - 32], right = [cx + 32, cy], low = [cx, cy + 32], left = [cx - 32, cy], mid = [cx, cy];
+      facet([left, top, mid], '#f58a14');
+      facet([top, right, mid], '#d86000');
+      facet([right, low, mid], '#7a2c00');
+      facet([low, left, mid], '#a84600');
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.anisotropy = 8;
+    return texture;
+  }
+
   // Ribbed clear glass: mostly transparent, with light vertical flutes.
-  function glassTexture() {
+  // From iteration 21 the ribs are denser and in more contrast, as on the close photos: they blur
+  // everything behind the glass.
+  function glassTexture(strong = false) {
+    const [pitch, light, dark] = strong ? [2, .5, .38] : [2.6, .3, .2];
     const canvas = document.createElement('canvas');
     canvas.width = 206 * 6;
     canvas.height = 62 * 6;
@@ -214,11 +270,11 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pi
     g.scale(6, 6);
     g.fillStyle = 'rgba(238,243,248,.22)';
     g.fillRect(0, 0, 206, 62);
-    for (let x = 1; x < 206; x += 2.6) {
-      g.fillStyle = 'rgba(255,255,255,.3)';
-      g.fillRect(x, 0, .6, 62);
-      g.fillStyle = 'rgba(40,55,75,.2)';
-      g.fillRect(x + .9, 0, .6, 62);
+    for (let x = 1; x < 206; x += pitch) {
+      g.fillStyle = `rgba(255,255,255,${light})`;
+      g.fillRect(x, 0, pitch * .23, 62);
+      g.fillStyle = `rgba(40,55,75,${dark})`;
+      g.fillRect(x + pitch * .35, 0, pitch * .23, 62);
     }
     g.fillStyle = 'rgba(255,255,255,.3)';
     for (const y of [15, 45]) g.fillRect(0, y, 206, .7);
@@ -228,19 +284,23 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pi
     return texture;
   }
   const glass = material(0xffffff, .04, 0,
-    { map: glassTexture(), transparent: true, opacity: .97, clearcoat: 1, depthWrite: false });
-  const housing = material(0xb9c1ca, .28, 1);
+    { map: glassTexture(amberInside), transparent: true, opacity: .97, clearcoat: 1, depthWrite: false });
+  // From iteration 21 the inside of the lamps is a muted grey, not bright chrome.
+  const housing = amberInside ? material(0x8c9298, .42, .85) : material(0xb9c1ca, .28, 1);
   const chromeBlue = material(0xffffff, .24, .95, { vertexColors: true });
   const silver = material(0xc9d1d9, .26, 1);
+  const reflector = amberInside ? material(0xa3a9af, .36, .9) : silver;
+  const squareUnit = material(0xb4b9be, .5, .7);
   const DEPTH = .11;
 
   // A concave reflector between two columns: flat rim, deep middle.
-  function bowl(flip, x0, x1, mat, tints) {
+  // `shape(a, b)` gives the depth share at a and b from -1 to 1; by default a wide trough.
+  function bowl(flip, x0, x1, mat, tints, shape = (a, b) => Math.sqrt((1 - a ** 4) * (1 - b * b))) {
     const colours = [];
     const mesh = surface((u, v) => {
       const a = u * 2 - 1, b = v * 2 - 1;
       const column = x0 + (x1 - x0) * u;
-      const lift = -.025 - (DEPTH - .03) * Math.sqrt((1 - a ** 4) * (1 - b * b));
+      const lift = -.025 - (DEPTH - .03) * shape(a, b);
       if (tints) {
         const blue = Math.max(...tints.map(c => Math.exp(-(((column - c) / 19) ** 4)))) * Math.exp(-(b ** 6));
         const colour = new THREE.Color(0xcdd4dc).lerp(new THREE.Color(0x39589a), blue);
@@ -254,7 +314,7 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pi
   function lamp(mirrored) {
     const flip = x => mirrored ? 1000 - x : x;
     const outline = LAMP_AT.map(([x, y]) => [flip(x), y]);
-    const outer = LAMP_AT[0][0];
+    const outer = Math.min(...LAMP_AT.map(([x]) => x));
     const ordered = mirrored ? outline.slice().reverse() : outline;
     // Housing: back wall and side walls down to it.
     patch(ordered, housing, -DEPTH, undefined, 200);
@@ -265,14 +325,41 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pi
 
     // The corner lamp is a separate unit. The main lamp has one chrome reflector;
     // the blue lies deep in it and fades into the chrome.
-    bowl(flip, outer + 4, 168, silver);
-    bowl(flip, 173, 328, chromeBlue, [199, 256]);
+    bowl(flip, outer + 4, 168, reflector);
+    // From iteration 21 the main reflector is plain chrome without the blue, as on the photos of the
+    // black and the white car; the ribs of the glass stay.
+    if (amberInside) {
+      // As on the close photos: the outer two thirds hold the headlamp reflector, a long trough with
+      // a flat top. Only its lower outer corner and its outer side curve, so the glass shows an
+      // arc there; towards the grille the bottom flattens out into the square unit, so there is
+      // no arc on that side and no edge on top. The square unit is shallow and a little lighter.
+      const smooth = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+      bowl(flip, 173, 280, reflector, undefined, (a, b) => {
+        const ox = Math.max(0, -a - .1) / .9, oy = Math.max(0, -b - .2) / .8;
+        const curve = Math.sqrt(Math.max(0, 1 - ox * ox - oy * oy));
+        const top = Math.sqrt(Math.max(0, 1 - (Math.max(0, b - .85) / .15) ** 2));
+        return curve * top * (1 - .55 * smooth(-.2, 1, a));
+      });
+      bowl(flip, 280, 328, squareUnit, undefined, (a, b) => .45 * Math.sqrt((1 - Math.max(0, a) ** 8) * (1 - b ** 8)));
+    } else bowl(flip, 173, 328, chromeBlue, [199, 256]);
 
     patch(ordered, glass, .004, (fx, fy) => [(flip(fx) - outer) / (332 - outer), 1 - (fy - 279) / 62], 200);
-    const side = [[127,295],[143,305],[143,320],[129,332]];
-    patch(side.map(([x, y]) => [flip(x), y]), marker, .007);
-    // On the wing the amber reflector is a slanted stripe at the rear of the corner lamp.
-    if (wideCorner) patch([[111,286],[115,286],[120,321],[116.5,321]].map(([x, y]) => [flip(x), y]), marker, .006, undefined, 30);
+    if (amberInside) {
+      // From iteration 21 the corner lamp has a clear lens, as on cresta-3, -6, -9 and the photo of
+      // the white car. The amber is a large reflector inside, under the clear ribbed glass, at the
+      // outer end of the lamp. It sits on the bend of the corner, so straight from the front or
+      // from the side it shows as a narrow strip and at three quarters as a large block.
+      const turn = material(0xffffff, .25, 0, { map: diamonds(), emissive: 0x9a3000, emissiveMap: diamonds() });
+      const block = patch(AMBER.map(([x, y]) => [flip(x), y]), turn, -.018, undefined, 60);
+      // Diamond facets of a constant size in metres: u runs along the surface round the corner.
+      const { position, uv } = block.geometry.attributes;
+      for (let i = 0; i < position.count; i++) uv.setXY(i, (Math.abs(position.getZ(i)) + position.getX(i)) / .011, position.getY(i) / .011);
+    } else {
+      const side = [[127,295],[143,305],[143,320],[129,332]];
+      patch(side.map(([x, y]) => [flip(x), y]), marker, .007);
+      // On the wing the amber reflector is a slanted stripe at the rear of the corner lamp.
+      if (wideCorner) patch([[111,286],[115,286],[120,321],[116.5,321]].map(([x, y]) => [flip(x), y]), marker, .006, undefined, 30);
+    }
     bead([[flip(169),280],[flip(171),339]], silver, .002, .006);
     bead(ordered, darkChrome, .0025, .006, true);
   }
