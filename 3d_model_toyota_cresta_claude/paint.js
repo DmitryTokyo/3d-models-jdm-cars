@@ -2,17 +2,19 @@ import * as THREE from 'three';
 
 // Body colours for iteration 50 and later. `night` is the pearl white of the studio photos:
 // a cold grey-white base under a glossy clear coat, with a warm cream lift on faces turned to
-// the camera and a smoky blue-grey flop on glancing angles.
+// the camera and a smoky blue-grey flop on glancing angles. Iteration 51 pulled the base a
+// little closer to the studio photos, which are a shade darker and more silvery than iteration 50.
+const NIGHT_50 = { color: 0xd3d9dc, metalness: .34, roughness: .25, envMapIntensity: .95, sheen: .2 };
 export const CAR_PAINTS = {
   night: {
     label: 'Белая ночь',
-    color: 0xd3d9dc,
-    metalness: .34,
-    roughness: .25,
+    color: 0xc1c8cc,
+    metalness: .36,
+    roughness: .26,
     clearcoat: 1,
     clearcoatRoughness: .055,
-    envMapIntensity: .95,
-    sheen: .2,
+    envMapIntensity: .9,
+    sheen: .18,
     sheenColor: 0xa3b9d0,
     sheenRoughness: .4,
     iridescence: .18,
@@ -135,9 +137,15 @@ export function createNightStudio(pmrem) {
   return pmrem.fromScene(studio, .02).texture;
 }
 
-// Writes a list entry into a body material (the body itself and any cloned nose shell).
-export function applyBodyPaint(material, key, maps) {
+// Iteration 50 keeps the lighter white night it was made with; from 51 the list uses the new one.
+export function paintLook(key, iteration = Infinity) {
   const look = CAR_PAINTS[key] ?? CAR_PAINTS.night;
+  return iteration < 51 && look === CAR_PAINTS.night ? { ...look, ...NIGHT_50 } : look;
+}
+
+// Writes a list entry into a body material (the body itself and any cloned nose shell).
+export function applyBodyPaint(material, key, maps, iteration = Infinity) {
+  const look = paintLook(key, iteration);
   material.color.set(look.color);
   material.metalness = look.metalness;
   material.roughness = look.roughness;

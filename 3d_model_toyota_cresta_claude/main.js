@@ -544,12 +544,12 @@ const paintMaps = { night: null, green: null };
 const askedPaint = new URLSearchParams(location.hash.slice(1)).get('paint');
 let paintKey = askedPaint && Object.hasOwn(CAR_PAINTS, askedPaint) ? askedPaint : 'night';
 function applyPaintLook(key) {
-  const look = applyBodyPaint(paint, key, paintMaps);
+  const look = applyBodyPaint(paint, key, paintMaps, ITERATION);
   paintUniforms.uPearl.value = look.pearl;
   // The nose shell is a clone of `paint` with its own polygon offset; it carries the same look.
   scene.traverse(o => {
     for (const m of o.material ? [].concat(o.material) : []) {
-      if (m !== paint && m.userData.paintClone) applyBodyPaint(m, key, paintMaps);
+      if (m !== paint && m.userData.paintClone) applyBodyPaint(m, key, paintMaps, ITERATION);
     }
   });
 }
