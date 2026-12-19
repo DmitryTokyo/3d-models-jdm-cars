@@ -41,16 +41,32 @@ Do not use `nohup` or a hidden background process. The user must see the agent w
 4. Start the tab:
    `orca terminal create --worktree path:<repo root> --title "<name>" --command ".tmp/<name>-run.sh" --keep-open --focus --json`.
    Keep the `handle` from the answer.
-5. Watch it: `orca terminal read --terminal <handle>`. The run is finished when the output shows `FINISHED`.
-   Check the result with `git status` and `git diff`.
+5. Start a background waiter with the shell tool (`background: true`) that returns at once and ends when
+   `orca terminal read --terminal <handle>` shows `FINISHED`. For example:
+   `for i in $(seq 1 360); do if orca terminal read --terminal <handle> 2>&1 | grep -q FINISHED; then echo DONE; exit 0; fi; sleep 10; done; echo TIMEOUT`.
+   End the turn after starting it with a short note: model, tab title and start time. The user can talk to you
+   while the agent works; the harness resumes you when the waiter exits. Do not sit in a foreground polling loop.
+6. When the waiter wakes you, read the tail of the terminal for the agent's summary, compare the `FINISHED`
+   epoch with `.tmp/<name>-start`, and check the result with `git status` and `git diff`.
 
 Notes:
+- The agent itself runs only in the Orca tab, so the user sees it. The waiter is a separate background shell
+  that only watches that tab.
 - `orca agent launch --agent opencode ...` fails with `agent_launch_pane_already_live` when the first pane
   of the workspace is busy. Use `orca terminal create` instead.
 - `orca agent launch --effort` is refused for `deepseek-v4.1-flash` (no effort levels). The model runs with its default.
   `opencode run -m <model>#<variant>` accepts any variant name without an error, so it proves nothing.
 - Two agents in one folder edit the same files. For a parallel run, use `orca worktree create --agent`.
-- Tell the user the model, the tab title and the start time. When the run ends, compare time and result.
+
+## Where images are
+
+- Reference photos of the car: `photos/<section>/`, e.g. `photos/left-side-rear/cresta-10.jpg`. Photos are
+  gitignored and served by the preview server.
+- An image attached to a chat message is not a file on disk in the repo. Orca saves the original in
+  `~/Library/Application Support/orca/agent-session-attachments/<uuid>/orca-paste-<ms>-<uuid>.png`; the newest
+  `orca-paste-*` file is the attachment just sent. Do not search the disk for a separate copy.
+- The compressed copy sent to the model is in `~/.local/share/opencode/opencode.db`, table `session_message`,
+  `data` of the message (JSON): `files[].data` is base64. Read the database with `mode=ro`.
 
 ## Reports
 

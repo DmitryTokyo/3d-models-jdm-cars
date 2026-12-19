@@ -44,6 +44,9 @@ const ITERATIONS = [
   { title: 'зазоры по контуру крышки багажника', model: 'GPT-6' },
   { title: 'ровный задний угол и низкий фонарь', model: 'DeepSeek V4.1 Flash' },
   { title: 'пропорции заднего фонаря по боковому фото', model: 'DeepSeek V4.1 Flash' },
+  { title: 'непрерывные блики на стыке бампера и крыла', model: 'DeepSeek V4.1 Flash' },
+  { title: 'плавный поворот заднего фонаря на угол крыла', model: 'DeepSeek V4.1 Flash' },
+  { title: 'плавный обвод заднего фонаря вокруг угла без сгиба', model: 'DeepSeek V4.1 Flash' },
 ];
 
 // Runs before main.js (a module runs after the page is parsed), so main.js reads the

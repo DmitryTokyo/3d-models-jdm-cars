@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { gapRibbon } from './hood.js';
+import { createRearWrap, LAMP_T0 } from './rearWrap.js';
 
 // All outlines are in pixels of the side photo cresta-9, as in main.js.
 const FRONT_WINDOW = [[366,292],[385,271],[410,248],[436,230],[465,223],[533,221],[521,290]];
@@ -62,7 +63,7 @@ function atHeight(table, py) {
   return pa + (pb - pa) * Math.min(1, Math.max(0, (py - a) / (b - a)));
 }
 
-export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, photoFace = false, lacquer = false, linerInBody = false, screenFrom = 325, screenReach = .9, wrapScreen = false, spokes = 5, flatSeams = false, sideLine = true, smoothWindows = false, pillarScreen = false, shapedMirrors = false, rearLights = false, rearBumper = false, sculptedSpoiler = false, flushRear = false, tallerLid = false, tourerS = false, chromeBadges = false, handles = [], rearDrop = 0, deckX = null, bootGaps = false, sleekRear = false, lampFit = false }) {
+export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, photoFace = false, lacquer = false, linerInBody = false, screenFrom = 325, screenReach = .9, wrapScreen = false, spokes = 5, flatSeams = false, sideLine = true, smoothWindows = false, pillarScreen = false, shapedMirrors = false, rearLights = false, rearBumper = false, sculptedSpoiler = false, flushRear = false, tallerLid = false, tourerS = false, chromeBadges = false, handles = [], rearDrop = 0, deckX = null, bootGaps = false, sleekRear = false, lampFit = false, seamFit = false, smoothLamp = false, wrapLamp = false }) {
   paint.color.set(0x123f38);
   paint.metalness = .65;
   paint.roughness = .32;
@@ -74,6 +75,7 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
   const amber = material(0xd98a2b, .15, .3);
   const red = material(0xa3101a, .12, .3, { emissive: 0x2a0004 });
   const garnish = material(0x4a070c, .1, .4);
+  let bumperShell = null;
 
   const sidePoint = (px, py, z, lift) => [toX(px), toY(py), z * (halfWidth(px, toY(py)) + lift)];
 
@@ -451,6 +453,37 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
     };
     // Stretch the face between the shelf and lip, keeping both profiles intact.
     const drop = py => rearDrop * smooth(354,388,py);
+    const seamCoefficients = new Map();
+    const seamCoefficientsAt = (v, py, back, radius, width) => {
+      let coef = seamCoefficients.get(v);
+      if (coef) return coef;
+      const end = 937 - 2*smooth(345,356,py) + 2*smooth(378,390,py);
+      const corner = back - 2.3 - scale*radius;
+      const s = smooth(395,401,py);
+      const lip = .02*smooth(398,401,py);
+      const seamY = w => toY(py - 4*w*w*s) - drop(py);
+      const body = w => halfWidth(corner + w*(end-corner), seamY(w));
+      const wing = w => {
+        const y = seamY(w);
+        const flank = halfWidth(end,y) + .002 - lip;
+        const slope = (halfWidth(end-1,y)-halfWidth(end,y))*(corner-end);
+        return width + (flank-width)*(3*w*w - 2*w*w*w) - slope*w*w*(1-w);
+      };
+      const d = 1e-3;
+      const value = body(1), first = (body(1+d) - body(1-d))/(2*d), second = (body(1+d) - 2*value + body(1-d))/(d*d);
+      const wingValue = wing(1), wingFirst = (wing(1+d) - wing(1-d))/(2*d);
+      const wingSecond = (wing(1+d) - 2*wingValue + wing(1-d))/(d*d);
+      // Match the body's value, slope and curvature at the seam (w = 1)
+      // while keeping the wing's value, slope and curvature at the corner (w = 0).
+      const d0 = value - wingValue;
+      const d1 = first - wingFirst;
+      const d2 = second - wingSecond;
+      const x = d1 - 3*d0, y = d2 - 6*d0;
+      const c = (y - 6*x)/2, b = x - 2*c, a = d0 - b - c;
+      coef = { a, b, c };
+      seamCoefficients.set(v, coef);
+      return coef;
+    };
     const shell = surface((u,v) => {
       const {x: back,y: py,z: width} = profile.getPoint(1-v);
       const t = Math.abs(2*u-1), side = Math.sign(.5-u);
@@ -468,6 +501,12 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
       const slope = (halfWidth(end-1,y)-halfWidth(end,y))*(corner-end);
       const lateral = flushRear
         ? z + (flank-width)*smooth(0,1,wing) - slope*wing*wing*(1-wing)
+          + (seamFit && wing > 0
+            ? (() => {
+                const { a, b, c } = seamCoefficientsAt(v, py, back, radius, width);
+                return wing*wing*wing*(a + wing*(b + wing*c));
+              })()
+            : 0)
         : z + wing*(flank-width) + .007*Math.sin(Math.PI*wing);
 
       // Rounded trapezoidal recess, deeper at the top under the overhang.
@@ -480,13 +519,14 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
       return [toX(px)-depth,y+relief,side*lateral];
     }, paint, 480, 144);
     scene.add(shell);
+    bumperShell = shell;
 
     for (const side of [-1,1]) {
       scene.add(surface((u,v) => {
         const py = 344+54*u;
         const px = 937-2*smooth(345,356,py)+2*smooth(378,390,py)-.65*v;
         const y = toY(py) - drop(py);
-        return [toX(px),y,side*(halfWidth(px,y)+.003)];
+        return [toX(px),y,side*(halfWidth(px,y)+(seamFit ? .001 : .003))];
       },black,64,1));
     }
     add(new THREE.BoxGeometry(.012,.171,.342),black,[toX(968),toY(371) - rearDrop/2,0]);
@@ -502,10 +542,149 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
   function addRearLights() {
     // Unroll the rear view (photo 7) around both corners to the wing
     // cutouts in photo 9. The centre of the boot is column zero.
-    const lens = material(0xffffff, .24, .18, {
-      map: rearLensMap(), clearcoat: 1, clearcoatRoughness: .115, envMapIntensity: .58
+    const lens = material(0xffffff, wrapLamp ? .3 : .24, .18, {
+      map: rearLensMap(), clearcoat: 1,
+      clearcoatRoughness: wrapLamp ? .6 : smoothLamp ? .19 : .115,
+      envMapIntensity: wrapLamp ? .46 : .58
     });
-    scene.add(surface((u, v) => {
+    if (wrapLamp) {
+      // Iteration 46: the lens is one continuous band wrapped around the wing corner on the
+      // large-radius plan curve of rearWrap.js, the same curve the body corner above it follows.
+      // The texture coordinate t runs with the arc length of the plan curve on a continuous
+      // pitch, so the ribs and bands flow around the corner without a change of direction.
+      const wrap = createRearWrap({ halfWidth, toY, scale });
+      const vBevel = 36;
+      const lampPoint = (t, down, flat = false, lift = 0) => {
+        const p = wrap.lampAt(t, down);
+        const tt = Math.min(t, p.tip);
+        const seam = Math.abs(tt - 95 - 6 * down);
+        const bevel = flat ? 1 : Math.min(1, vBevel * down, vBevel * (1 - down), (p.tip - tt) / 6);
+        const rise = .0015 * Math.sin(Math.PI * down) - .003 * Math.max(0, 1 - seam / 3);
+        const inset = rise - (1 - bevel) * .0045 + lift;
+        return [toX(p.px) + inset * Math.cos(p.angle), p.y, p.z + inset * Math.sin(p.angle)];
+      };
+      scene.add(surface((u, v) => {
+        const t = Math.abs(880 * u - 440);
+        const [x, y, z] = lampPoint(t, 1 - v);
+        return [x, y, Math.sign(.5 - u) * z];
+      }, lens, 440, 56));
+      // Thin dark gasket: a border tucked just behind the rolled lens edges, visible around the
+      // top, the bottom and the front end, as on the photos.
+      scene.add(surface((u, v) => {
+        const [x, y, z] = lampPoint(Math.abs(880 * u - 440), .034 * v, true, -.003);
+        return [x, y, Math.sign(.5 - u) * z];
+      }, black, 440, 1));
+      scene.add(surface((u, v) => {
+        const [x, y, z] = lampPoint(Math.abs(880 * u - 440), 1 - .015 * v, true, -.003);
+        return [x, y, Math.sign(.5 - u) * z];
+      }, black, 440, 1));
+      for (const side of [1, -1]) {
+        // Dark rim around the front end of the side strip.
+        scene.add(surface((u, v) => {
+          const down = 1 - v;
+          const [x, y, z] = lampPoint(wrap.tTip(down) - 1.6 * (1 - u), down, true, -.0035);
+          return [x, y, side * z];
+        }, black, 3, 24));
+        // Dark gasket backing tucked behind the lens closes the gap to the rounded body corner.
+        scene.add(surface((u, v) => {
+          const down = -.008 + 1.016 * v;
+          const t = LAMP_T0 - 4 + (wrap.tTip(down) - (LAMP_T0 - 4)) * u;
+          const [x, y, z] = lampPoint(t, down, true, -.004);
+          return [x, y, side * z];
+        }, black, 72, 12));
+      }
+    } else if (smoothLamp) {
+      // Iteration 45: the lens bends around the rear corner on one wide plan curve
+      // and keeps the same arc length per texel as the rear face, so the optics are not
+      // squeezed into vertical stripes. The plan turn is a Bezier that leaves the rear
+      // face and reaches the flank tangentially, with an even bend over its length.
+      const T0 = 330, T1 = 403, TURN = 18, BEND = .58, STEPS = 64;
+      const ease = x => {
+        x = Math.min(1, Math.max(0, x));
+        return x * x * x * (x * (6 * x - 15) + 10);
+      };
+      const ramp = (t, a, b) => ease((t - a) / (b - a));
+      const planPoint = (s, back, px1, z0, zf) => {
+        const u = 1 - s, b0 = u * u * u, b1 = 3 * u * u * s, b2 = 3 * u * s * s, b3 = s * s * s;
+        return [
+          (b0 + b1) * back + b2 * (px1 + BEND * TURN) + b3 * px1,
+          b0 * z0 + b1 * (z0 + BEND * (zf - z0)) + (b2 + b3) * zf,
+        ];
+      };
+      // Map equal parts of the unrolled lamp (w) to equal lengths along the plan curve.
+      const curveAt = s => {
+        const r = TURN / (scale * .083), u = 1 - s;
+        return [-r * (3 * u * s * s * (1 - BEND) + s * s * s),
+          3 * u * u * s * BEND + 3 * u * s * s + s * s * s];
+      };
+      const cum = [0], samples = 160;
+      for (let i = 1; i <= samples; i++) {
+        const a = curveAt((i - 1) / samples), b = curveAt(i / samples);
+        cum.push(cum[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1]));
+      }
+      const param = [];
+      for (let j = 0; j <= STEPS; j++) {
+        const target = cum[samples] * j / STEPS;
+        let k = 1;
+        while (k < samples && cum[k] < target) k++;
+        const span = cum[k] - cum[k - 1];
+        param.push((k - 1 + (span > 1e-12 ? (target - cum[k - 1]) / span : 0)) / samples);
+      }
+      const vBevel = 36;
+      const lampPoint = (t, down, flat = false, lift = 0) => {
+        const top = 307 + 1.5 * (t / 440) ** 2 + 9 * ramp(t, 326, 440) + .9 * ramp(t, 428, 440);
+        const bottom = 343 + .8 * (t / 440) ** 2 + 1.5 * ramp(t, 320, 440) - .6 * ramp(t, 430, 440);
+        const y = toY(top + (bottom - top) * down);
+        const back = 962.8 + 2 * down;
+        const z0 = halfWidth(back, y) + .0015 - .058;
+        let px, z, angle;
+        if (t <= T0) {
+          px = back;
+          z = z0 * (t / T0);
+          angle = 0;
+        } else if (t < T1) {
+          const w = (t - T0) / (T1 - T0), k = Math.min(STEPS - 1, Math.floor(w * STEPS));
+          const s = param[k] + (param[k + 1] - param[k]) * (w * STEPS - k);
+          const px1 = back - TURN, zf = halfWidth(px1, y) + .0015;
+          [px, z] = planPoint(s, back, px1, z0, zf);
+          const q = 1 - s, dz = zf - z0;
+          const dx = 3 * (-2 * (TURN - BEND * TURN) * q * s - BEND * TURN * s * s) / scale;
+          const slope = 3 * (BEND * dz * q * q + 2 * (dz - BEND * dz) * q * s);
+          angle = Math.atan2(-dx, slope);
+        } else {
+          const px1 = back - TURN;
+          const end = 929 + 7 * down + 3 * Math.max(0, 1 - 4 * down) ** 2;
+          px = px1 + (end - px1) * (t - T1) / (440 - T1);
+          z = halfWidth(px, y) + .0015;
+          angle = Math.PI / 2;
+        }
+        const seam = Math.abs(t - 95 - 6 * down);
+        const bevel = flat ? 1 : Math.min(1, vBevel * down, vBevel * (1 - down), (440 - t) / 8);
+        const rise = .0015 * Math.sin(Math.PI * down) - .003 * Math.max(0, 1 - seam / 3);
+        const inset = rise - (1 - bevel) * .0045 + lift;
+        return [toX(px) + inset * Math.cos(angle), y, z + inset * Math.sin(angle)];
+      };
+      scene.add(surface((u, v) => {
+        const t = Math.abs(880 * u - 440);
+        const [x, y, z] = lampPoint(t, 1 - v);
+        return [x, y, Math.sign(.5 - u) * z];
+      }, lens, 440, 56));
+      // Thin dark gap along the top edge, the outer ends and the bumper seam, as on the photos.
+      scene.add(surface((u, v) => {
+        const t = Math.abs(880 * u - 440);
+        const [x, y, z] = lampPoint(t, .034 * v, true, .0005);
+        return [x, y, Math.sign(.5 - u) * z];
+      }, black, 440, 1));
+      scene.add(surface((u, v) => {
+        const t = Math.abs(880 * u - 440);
+        const [x, y, z] = lampPoint(t, 1 - .015 * v, true, .0005);
+        return [x, y, Math.sign(.5 - u) * z];
+      }, black, 440, 1));
+      for (const side of [1, -1]) scene.add(surface((u, v) => {
+        const [x, y, z] = lampPoint(440 - 1.4 * (1 - u), 1 - v, true, .0005);
+        return [x, y, side * z];
+      }, black, 3, 24));
+    } else scene.add(surface((u, v) => {
       const t = Math.abs(880*u - 440), down = 1 - v;
       const corner = Math.min(1, Math.max(0, (t - 336) / 32));
       const wing = Math.max(0, (t - 368) / 72);
@@ -1335,6 +1514,7 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
       scene.add(rim);
     }
   }
+  if (seamFit) return { bumperShell };
 }
 
 // Unit-width moulding shared by the boot and four centre caps. Offset inner

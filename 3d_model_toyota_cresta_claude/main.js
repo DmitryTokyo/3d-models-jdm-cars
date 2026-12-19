@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { gapRibbon } from './hood.js';
+import { createRearWrap } from './rearWrap.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
@@ -158,6 +159,9 @@ if (ITERATION >= 31) {
   const offset = rearDrop * SIDE.scale;
   BOTTOM.splice(6, 3, [900, 405 + offset * .65], [937, 398 + offset], [966, 396 + offset]);
 }
+// Iteration 46 wraps the tail lamp and the body corner above it around the wing on one
+// large-radius plan curve (rearWrap.js).
+const rearWrap = ITERATION >= 46 ? createRearWrap({ halfWidth, toY, scale: SIDE.scale }) : null;
 const NOSE = 100;                 // iteration 3 builds its own nose up to this column
 
 // Centres of the painted surrounds in the side photo. The belt line rises towards the rear.
@@ -215,6 +219,13 @@ function bodyGeometry() {
     columns.splice(columns.findIndex(px => px > 961.5));
     columns.push(961.5);
   }
+  if (ITERATION >= 46) {
+    // Denser columns across the rounded rear corner so the body wrap is smooth.
+    const kept = columns.filter(px => px < 946.5);
+    columns.length = 0;
+    columns.push(...kept);
+    for (let i = 0; i <= 14; i++) columns.push(946.5 + (961.5 - 946.5) * i / 14);
+  }
   const STATIONS = columns.length-1;
   const rings = [];
   for (const px of columns) {
@@ -268,6 +279,24 @@ function bodyGeometry() {
         const side = THREE.MathUtils.smoothstep(Math.abs(point[2]),.64,.74);
         point[0] = Math.min(point[0],limit) - .022 * radius * side;
         point[2] *= 1 - .073 * radius**2 * (ITERATION >= 35 ? .55 + .45*inset : 1);
+      }
+    }
+    // Iteration 45 rounds the rear corner of the body in plan so the lens can wrap
+    // around it with a wide radius instead of a tight crease.
+    if (ITERATION >= 45 && ITERATION < 46 && px > 946) {
+      const f = 1 - .085 * THREE.MathUtils.smootherstep(px, 946, 961.5);
+      for (const point of ring) point[2] *= f;
+    }
+    // Iteration 46: the body corner above the lamp follows the same smooth wrap as the lens,
+    // so the highlight rolls around the corner instead of creasing at the lamp edge.
+    if (ITERATION >= 46 && px > rearWrap.join) {
+      const wTop = halfWidth(px, edge), wLow = halfWidth(px, bottom);
+      const topZ = rearWrap.body(px, edge), lowZ = rearWrap.body(px, bottom);
+      for (const point of ring) {
+        if (point[1] > edge + 1e-9) point[2] *= topZ / wTop;
+        else if (Math.abs(point[2]) >= halfWidth(px, point[1]) - 1e-9)
+          point[2] = Math.sign(point[2]) * rearWrap.body(px, point[1]);
+        else point[2] *= lowZ / wLow;
       }
     }
     rings.push(ring);
@@ -330,6 +359,10 @@ function bodyGeometry() {
     }
   }
   geometry.userData.ringSize = size;
+  if (ITERATION >= 44) {
+    geometry.userData.columns = columns;
+    geometry.userData.rows = ROWS;
+  }
   return geometry;
 }
 
@@ -379,6 +412,73 @@ function weldNormals(body, parts) {
     }
   }
   blurBand(body, parts, join);
+}
+
+// The rear bumper shell meets the body at the seam behind the tail lamp. Its geometry is
+// matched there, and the shell normals on the seam take the body's normals, fading into the
+// shell's own normals over a narrow band, so reflections run across the seam as on one panel.
+function weldRearSeam(body, shell) {
+  const size = body.userData.ringSize, rows = body.userData.rows, columns = body.userData.columns;
+  const bp = body.attributes.position, bn = body.attributes.normal;
+  const triangles = [];
+  const v = i => new THREE.Vector3().fromBufferAttribute(bp, i);
+  for (let c = 0; c < columns.length - 1; c++) {
+    if (columns[c] < 920) continue;
+    for (let r = 0; r < rows; r++) {
+      const a = c * size + r, b = (c + 1) * size + r, d = c * size + r + 1, e = (c + 1) * size + r + 1;
+      triangles.push([a, b, d], [d, b, e]);
+    }
+  }
+  const tri = triangles.map(([ia, ib, ic]) => {
+    const a = v(ia), b = v(ib), c = v(ic);
+    return { a, b, c, na: new THREE.Vector3().fromBufferAttribute(bn, ia),
+      nb: new THREE.Vector3().fromBufferAttribute(bn, ib), nc: new THREE.Vector3().fromBufferAttribute(bn, ic) };
+  });
+  const normalAt = (x, y) => {
+    for (const t of tri) {
+      const v0x = t.b.x - t.a.x, v0y = t.b.y - t.a.y, v1x = t.c.x - t.a.x, v1y = t.c.y - t.a.y;
+      const den = v0x * v1y - v1x * v0y;
+      if (Math.abs(den) < 1e-12) continue;
+      const u = ((x - t.a.x) * v1y - v1x * (y - t.a.y)) / den;
+      const w = (v0x * (y - t.a.y) - (x - t.a.x) * v0y) / den;
+      if (u < -1e-4 || w < -1e-4 || u + w > 1 + 1e-4) continue;
+      return new THREE.Vector3().copy(t.na).multiplyScalar(1 - u - w)
+        .addScaledVector(t.nb, u).addScaledVector(t.nc, w).normalize();
+    }
+    return null;
+  };
+  const geometry = shell.geometry, uv = geometry.attributes.uv;
+  const pos = geometry.attributes.position, nor = geometry.attributes.normal;
+  const W = 480, H = 144;
+  const BAND = .18;
+  const seamN = [];
+  for (const side of [1, -1]) {
+    seamN[side] = [];
+    for (let iy = 0; iy <= H; iy++) {
+      const idx = iy * (W + 1) + (side === 1 ? 0 : W);
+      const n = normalAt(pos.getX(idx), pos.getY(idx));
+      if (n) { if (side === -1) n.z = -n.z; seamN[side][iy] = n; }
+    }
+  }
+  for (let iy = 0; iy <= H; iy++) {
+    for (let ix = 0; ix <= W; ix++) {
+      const u = uv.getX(iy * (W + 1) + ix);
+      const t = Math.abs(2 * u - 1), wing = (t - .89) / .11;
+      if (wing <= 1 - BAND) continue;
+      const side = u < .5 ? 1 : -1;
+      const target = seamN[side][iy];
+      if (!target) continue;
+      const q = Math.min(1, Math.max(0, (wing - (1 - BAND)) / BAND));
+      const weight = q * q * (3 - 2 * q);
+      const idx = iy * (W + 1) + ix;
+      const raw = new THREE.Vector3().fromBufferAttribute(nor, idx);
+      const s = raw.dot(target) >= 0 ? 1 : -1;
+      const own = raw.clone().multiplyScalar(s);
+      const n = own.lerp(target, weight).normalize().multiplyScalar(s);
+      nor.setXYZ(idx, n.x, n.y, n.z);
+    }
+  }
+  nor.needsUpdate = true;
 }
 
 // The curvature changes a little at the join and the light shows it as a soft stripe. In a
@@ -525,7 +625,8 @@ if (ITERATION >= 6) {
 
 if (ITERATION >= 2) {
   const { addDetails } = await import('./details.js');
-  addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2, fenderLine: ITERATION < 4, wheelWell: ITERATION >= 4, rimInside: ITERATION >= 5, valve: ITERATION >= 6, brakes: ITERATION >= 8, realBrakes: ITERATION >= 9, broadSpokes: ITERATION >= 10, domedFace: ITERATION >= 11, photoFace: ITERATION >= 12, lacquer: ITERATION >= 13, linerInBody: ITERATION >= 14, screenFrom: ITERATION >= 20 ? 314 : 325, screenReach: ITERATION >= 20 ? 1 : .9, wrapScreen: ITERATION >= 20, spokes: ITERATION >= 8 ? 6 : 5, flatSeams: ITERATION >= 26, sideLine: ITERATION < 27, smoothWindows: ITERATION >= 28, pillarScreen: ITERATION >= 28, shapedMirrors: ITERATION >= 29, rearLights: ITERATION >= 30, rearBumper: ITERATION >= 31, sculptedSpoiler: ITERATION >= 33, flushRear: ITERATION >= 34, tallerLid: ITERATION >= 35, tourerS: ITERATION >= 36, chromeBadges: ITERATION >= 37, handles, rearDrop, bootGaps: ITERATION >= 41, sleekRear: ITERATION >= 42, lampFit: ITERATION >= 43, deckX: ITERATION >= 40 ? deckX : null });
+  const details = addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2, fenderLine: ITERATION < 4, wheelWell: ITERATION >= 4, rimInside: ITERATION >= 5, valve: ITERATION >= 6, brakes: ITERATION >= 8, realBrakes: ITERATION >= 9, broadSpokes: ITERATION >= 10, domedFace: ITERATION >= 11, photoFace: ITERATION >= 12, lacquer: ITERATION >= 13, linerInBody: ITERATION >= 14, screenFrom: ITERATION >= 20 ? 314 : 325, screenReach: ITERATION >= 20 ? 1 : .9, wrapScreen: ITERATION >= 20, spokes: ITERATION >= 8 ? 6 : 5, flatSeams: ITERATION >= 26, sideLine: ITERATION < 27, smoothWindows: ITERATION >= 28, pillarScreen: ITERATION >= 28, shapedMirrors: ITERATION >= 29, rearLights: ITERATION >= 30, rearBumper: ITERATION >= 31, sculptedSpoiler: ITERATION >= 33, flushRear: ITERATION >= 34, tallerLid: ITERATION >= 35, tourerS: ITERATION >= 36, chromeBadges: ITERATION >= 37, handles, rearDrop, bootGaps: ITERATION >= 41, sleekRear: ITERATION >= 42, lampFit: ITERATION >= 43, seamFit: ITERATION >= 44, smoothLamp: ITERATION >= 45, wrapLamp: ITERATION >= 46, deckX: ITERATION >= 40 ? deckX : null });
+  if (ITERATION >= 44) weldRearSeam(body, details.bumperShell);
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
   scene.environmentIntensity = .7;
