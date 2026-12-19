@@ -667,7 +667,8 @@ if (ITERATION >= 52) {
   renderer.toneMappingExposure = .95;
 }
 const scene = new THREE.Scene();
-scene.add(new THREE.HemisphereLight(0xffffff, ITERATION >= 7 ? 0xb8b4aa : 0x223044, ITERATION >= 52 ? .5 : 1.6));
+const hemisphere = new THREE.HemisphereLight(0xffffff, ITERATION >= 7 ? 0xb8b4aa : 0x223044, ITERATION >= 52 ? .5 : 1.6);
+scene.add(hemisphere);
 const sun = new THREE.DirectionalLight(0xffffff, 2);
 sun.position.set(-3, 5, 4);
 scene.add(sun);
@@ -693,6 +694,26 @@ function applyPaintLook(key) {
 }
 const body = bodyGeometry();
 scene.add(new THREE.Mesh(body, paint));
+if (ITERATION >= 56) {
+  // The body shell is open underneath. On the glossy studio floor the inner sides of the white
+  // panels showed through as a glow under the bumpers, and the baked shadow lost its middle.
+  // A dark underbody tray closes it just above the sill line.
+  const tray = new THREE.Shape();
+  const [x0, x1, z, r] = [-2.05, 1.85, .8, .35];
+  tray.moveTo(x0 + r, -z);
+  tray.lineTo(x1 - r, -z);
+  tray.quadraticCurveTo(x1, -z, x1, -z + r);
+  tray.lineTo(x1, z - r);
+  tray.quadraticCurveTo(x1, z, x1 - r, z);
+  tray.lineTo(x0 + r, z);
+  tray.quadraticCurveTo(x0, z, x0, z - r);
+  tray.lineTo(x0, -z + r);
+  tray.quadraticCurveTo(x0, -z, x0 + r, -z);
+  const underbody = new THREE.Mesh(new THREE.ShapeGeometry(tray, 8).rotateX(Math.PI / 2),
+    new THREE.MeshStandardMaterial({ color: 0x0c0d0f, roughness: .9, side: THREE.DoubleSide }));
+  underbody.position.y = .22;
+  scene.add(underbody);
+}
 
 const rubber = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: .9 });
 // Up to iteration 4 the tire is a solid extrusion across the tread width: a circle of TIRE_R,
@@ -843,7 +864,19 @@ if (ITERATION >= 3) {
 
 const grid = new THREE.GridHelper(10, 20, 0x55606d, 0x2c333c);
 scene.add(grid);
-const room = ITERATION >= 7 ? (await import('./room.js')).addRoom(scene) : null;   // light showroom instead of the dark grid
+// Iteration 7 put the car into a light showroom instead of the dark grid; iteration 56 into a
+// photo studio, whose panels and soft boxes the paint reflects.
+const studio = ITERATION >= 56 ? (await import('./studio.js')).addStudio({ scene, renderer }) : null;
+const room = studio ? studio.group : ITERATION >= 7 ? (await import('./room.js')).addRoom(scene) : null;
+if (studio) {
+  studio.bakeShadows([grid]);
+  scene.environment = paintMaps.studio = studio.environment;
+  scene.environmentIntensity = 1;
+  hemisphere.intensity = .3;
+  sun.position.set(-.8, 8, 1.2);   // key light from the ceiling panels
+  sun.intensity = 1.1;
+  applyPaintLook(paintKey);
+}
 
 // Each flat view maps world meters onto the pixels of its photo. The front and rear
 // photos are taken from close and low, so they need a separate vertical scale.
@@ -985,7 +1018,10 @@ if (ITERATION >= 50) {
   });
 }
 
-new ResizeObserver(() => renderer.setSize(canvas.clientWidth, canvas.clientHeight, false)).observe(canvas);
+new ResizeObserver(() => {
+  renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
+  studio?.resize(canvas.width, canvas.height);
+}).observe(canvas);
 show(view);
 
 // The camera lives in the address (#cam=x,y,z,tx,ty,tz): a link restores the exact angle,
@@ -1074,6 +1110,7 @@ let frame = 0;
 function draw() {
   frame = 0;
   controls.update();
+  studio?.follow(perspective, controls.target);
   renderer.render(scene, VIEWS[view] && !(ITERATION >= 3 && view === 'front') ? flat : perspective);
   if (!lines.hidden) contours.draw(canvas);
 }
