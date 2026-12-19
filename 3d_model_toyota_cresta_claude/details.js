@@ -62,7 +62,7 @@ function atHeight(table, py) {
   return pa + (pb - pa) * Math.min(1, Math.max(0, (py - a) / (b - a)));
 }
 
-export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, photoFace = false, lacquer = false, linerInBody = false, screenFrom = 325, screenReach = .9, wrapScreen = false, spokes = 5, flatSeams = false, sideLine = true, smoothWindows = false, pillarScreen = false, shapedMirrors = false, rearLights = false, rearBumper = false, sculptedSpoiler = false, flushRear = false, tallerLid = false, tourerS = false, chromeBadges = false, handles = [], rearDrop = 0, deckX = null, bootGaps = false }) {
+export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, photoFace = false, lacquer = false, linerInBody = false, screenFrom = 325, screenReach = .9, wrapScreen = false, spokes = 5, flatSeams = false, sideLine = true, smoothWindows = false, pillarScreen = false, shapedMirrors = false, rearLights = false, rearBumper = false, sculptedSpoiler = false, flushRear = false, tallerLid = false, tourerS = false, chromeBadges = false, handles = [], rearDrop = 0, deckX = null, bootGaps = false, sleekRear = false }) {
   paint.color.set(0x123f38);
   paint.metalness = .65;
   paint.roughness = .32;
@@ -514,23 +514,32 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
       const top = tallerLid
         ? 307 + 1.5*(t/440)**2 + 4*bend + 6*wing**2
         : 302 + 2*(t/440)**2 + 7*bend + 7*wing**2;
-      const y = toY(top + (343 + wing - top) * down);
+      const bottom = 343 + wing;
+      // The side of the lamp sits lower and flatter: the rear face keeps its height,
+      // and the corner blends into a 22% shorter side strip against the bumper seam.
+      const sideTop = sleekRear ? top + .22*bend*(bottom-top) - .75*wing : top;
+      const y = toY(sideTop + (bottom - (sleekRear ? .75*wing : 0) - sideTop) * down);
       const seam = Math.abs(t - 95 - 6 * down);
-      const bevel = Math.min(1, v*40, down*40, (440-t)/3);
-      const rise = .004 * Math.sin(Math.PI*v) - .004 * Math.max(0, 1-seam/3);
+      const bevel = sleekRear
+        ? Math.min(1, v*56, down*56, (440-t)/2.5)
+        : Math.min(1, v*40, down*40, (440-t)/3);
+      const rise = (sleekRear ? .0015 : .004) * Math.sin(Math.PI*v)
+        - (sleekRear ? .003 : .004) * Math.max(0, 1-seam/3);
       const back = tallerLid ? 963.7 + 2.5*down : flushRear ? 962.7 + 3.5*down : 966 + 3*down;
       const end = 930 + 7 * down + 3 * Math.max(0, 1-4*down) ** 2;
-      const px = back - 9 * (1 - Math.cos(angle)) + (end - back + 9) * wing;
-      const z = halfWidth(px, y) + (flushRear ? .003 : .011) - .052 * (1-Math.sin(angle));
+      const radius = sleekRear ? 2 : 9;
+      const px = back - radius * (1 - Math.cos(angle)) + (end - back + radius) * wing;
+      const z = halfWidth(px, y) + (flushRear ? (sleekRear ? .0015 : .003) : .011)
+        - (sleekRear ? .052 - .026*bend : .052) * (1-Math.sin(angle));
       // Return the perimeter into the body even at the crowned boot edge.
-      const depth = flushRear ? .009 : .015 + .025 * (1-down) * Math.cos(angle);
+      const depth = sleekRear ? .0045 : flushRear ? .009 : .015 + .025 * (1-down) * Math.cos(angle);
       const inset = rise - (1-bevel) * depth;
       return [
         toX(px) + inset * Math.cos(angle),
         y,
         Math.sign(.5-u) * (z * Math.min(1,t/336) + inset * Math.sin(angle))
       ];
-    }, lens, 440, 40));
+    }, lens, 440, sleekRear ? 56 : 40));
 
     if (sculptedSpoiler) return;
     const stop = material(0x740812, .19, .3, {clearcoat: 1});

@@ -169,7 +169,7 @@ function deckX(px,z) {
 }
 // Trace the finished cross-sections so the gap follows the roll down to the lamps.
 function addBootGaps(columns,rings,rows,across) {
-  const first = columns.indexOf(CABIN_TO), last = columns.indexOf(963.3);
+  const first = columns.indexOf(CABIN_TO), last = ITERATION >= 42 ? columns.length - 1 : columns.indexOf(963.3);
   const trim = {width:.0065, dark:true};
   const paths = [[],[]];
   for (let i = first; i <= last; i++) {
@@ -190,7 +190,7 @@ function addBootGaps(columns,rings,rows,across) {
     gapRibbon(scene,path,normals,trim);
   }
   // Close the outline along the seal and just above the light strip.
-  for (const i of [first,last]) {
+  for (const i of (ITERATION >= 42 ? [first] : [first,last])) {
     const end = i === first ? 0 : paths[0].length-1;
     const points = [paths[0][end]];
     for (const xyz of rings[i].slice(rows,rows+across+1)) {
@@ -210,6 +210,10 @@ function bodyGeometry() {
     columns.push(...TOP.filter(([x]) => x >= 950 && x <= 963.3).map(([x]) => x));
     if (ITERATION >= 40) columns.push(CABIN_TO);
     columns.sort((a,b) => a-b);
+  }
+  if (ITERATION >= 42) {
+    columns.splice(columns.findIndex(px => px > 961.5));
+    columns.push(961.5);
   }
   const STATIONS = columns.length-1;
   const rings = [];
@@ -254,7 +258,7 @@ function bodyGeometry() {
         point[0] -= blend * (px - 937) * .62 / SIDE.scale;
       }
     }
-    if (ITERATION >= 34 && px > 947) {
+    if (ITERATION >= 34 && ITERATION < 42 && px > 947) {
       // Tuck the old end cap behind the lens and the bumper shelf.
       for (const point of ring) {
         const py = SIDE.ground - point[1]*SIDE.scale;
@@ -288,11 +292,13 @@ function bodyGeometry() {
     }
   }
   for (const [i, flip] of [[0, false], [STATIONS, true]].slice(ITERATION >= 3 ? 1 : 0)) {   // end caps
-    const centre = positions.length / 3;
     const ring = rings[i];
+    const base = ITERATION >= 42 ? positions.length / 3 : i * size;
+    if (ITERATION >= 42) for (const p of ring) positions.push(p[0], p[1], p[2]);   // crisp rear edge, no rolled highlight
+    const centre = positions.length / 3;
     positions.push(ring[0][0], (ring[0][1] + ring[ROWS][1]) / 2, 0);
     for (let j = 0; j < size; j++) {
-      const a = i * size + j, b = i * size + (j + 1) % size;
+      const a = base + j, b = base + (j + 1) % size;
       index.push(centre, ...(flip ? [b, a] : [a, b]));
     }
   }
@@ -519,7 +525,7 @@ if (ITERATION >= 6) {
 
 if (ITERATION >= 2) {
   const { addDetails } = await import('./details.js');
-  addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2, fenderLine: ITERATION < 4, wheelWell: ITERATION >= 4, rimInside: ITERATION >= 5, valve: ITERATION >= 6, brakes: ITERATION >= 8, realBrakes: ITERATION >= 9, broadSpokes: ITERATION >= 10, domedFace: ITERATION >= 11, photoFace: ITERATION >= 12, lacquer: ITERATION >= 13, linerInBody: ITERATION >= 14, screenFrom: ITERATION >= 20 ? 314 : 325, screenReach: ITERATION >= 20 ? 1 : .9, wrapScreen: ITERATION >= 20, spokes: ITERATION >= 8 ? 6 : 5, flatSeams: ITERATION >= 26, sideLine: ITERATION < 27, smoothWindows: ITERATION >= 28, pillarScreen: ITERATION >= 28, shapedMirrors: ITERATION >= 29, rearLights: ITERATION >= 30, rearBumper: ITERATION >= 31, sculptedSpoiler: ITERATION >= 33, flushRear: ITERATION >= 34, tallerLid: ITERATION >= 35, tourerS: ITERATION >= 36, chromeBadges: ITERATION >= 37, handles, rearDrop, bootGaps: ITERATION >= 41, deckX: ITERATION >= 40 ? deckX : null });
+  addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2, fenderLine: ITERATION < 4, wheelWell: ITERATION >= 4, rimInside: ITERATION >= 5, valve: ITERATION >= 6, brakes: ITERATION >= 8, realBrakes: ITERATION >= 9, broadSpokes: ITERATION >= 10, domedFace: ITERATION >= 11, photoFace: ITERATION >= 12, lacquer: ITERATION >= 13, linerInBody: ITERATION >= 14, screenFrom: ITERATION >= 20 ? 314 : 325, screenReach: ITERATION >= 20 ? 1 : .9, wrapScreen: ITERATION >= 20, spokes: ITERATION >= 8 ? 6 : 5, flatSeams: ITERATION >= 26, sideLine: ITERATION < 27, smoothWindows: ITERATION >= 28, pillarScreen: ITERATION >= 28, shapedMirrors: ITERATION >= 29, rearLights: ITERATION >= 30, rearBumper: ITERATION >= 31, sculptedSpoiler: ITERATION >= 33, flushRear: ITERATION >= 34, tallerLid: ITERATION >= 35, tourerS: ITERATION >= 36, chromeBadges: ITERATION >= 37, handles, rearDrop, bootGaps: ITERATION >= 41, sleekRear: ITERATION >= 42, deckX: ITERATION >= 40 ? deckX : null });
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
   scene.environmentIntensity = .7;
