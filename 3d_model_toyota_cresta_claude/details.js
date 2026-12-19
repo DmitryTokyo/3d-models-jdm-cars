@@ -31,6 +31,25 @@ const SEAMS = [
   [[529,423],[678,423],[688,385],[715,362],[738,340],[741,285],[712,248]],
   [[34,372],[120,370],[260,372]], [[300,372],[680,372]], [[835,366],[970,362]],
 ];
+// Iteration 49: door shut lines traced from the side photo cresta-9. Each curve is a smooth
+// Catmull-Rom through measured photo pixels (12 steps per span), so the gaps follow the photo's
+// arcs instead of a few straight joints. Front edge: hood/fender joint down to the sill.
+// B-pillar: sill up to the belt line. Rear edge: sill up around the wheel arch and along the
+// window frame to the roof.
+const FRONT_EDGE_49 = [[318.6,289],[315.1,296],[311.5,303],[308.3,310],[305.9,317],[303.7,331],
+  [302.2,345],[301.2,359],[301.6,373],[302.6,387],[304.2,397],[306.7,408],[310.2,417],[312.5,422]];
+const B_PILLAR_EDGE_49 = [[534.8,422],[533.0,416],[531.2,408],[530.0,400],[529.2,394],[528.3,385],
+  [527.9,373],[527.8,359],[528.1,345],[528.8,337],[529.5,324],[530.6,312],[532.0,303],[533.1,296],[534.3,289]];
+const REAR_EDGE_49 = [[671.0,422],[672.0,413],[673.5,405],[675.0,399],[676.0,395],[677.5,389],
+  [680.0,383],[683.0,378],[686.1,373],[690.0,368],[693.9,363],[698.3,358],[703.0,355],[707.1,352],
+  [710.0,350],[714.0,347.5],[718.7,345],[724.7,342],[730.5,339.5],[735.5,336],[737.5,332],[738.5,328],
+  [739.5,322],[740.4,315],[741.0,308],[741.7,300],[741.8,292],[741.4,288],[740.2,283],[738.8,280],
+  [736.4,276],[733.5,272],[729.9,268],[726.3,264],[722.6,260],[718.6,256],[714.4,252],[710.1,248],
+  [705.5,244],[700.6,240],[695.3,236],[689.5,232],[683.3,228],[677.9,225],[673.9,223],[669.5,221],[666.9,220]];
+const DOOR_SEAMS_49 = [
+  [...smoothRun(FRONT_EDGE_49), ...smoothRun(B_PILLAR_EDGE_49)],
+  [[534.8,422], ...smoothRun(REAR_EDGE_49)],
+];
 // Height (py) to position (px) of the front and rear faces.
 const FRONT_FACE = [[335,53],[343,43],[361,41],[365,34],[372,30],[445,30]];
 const REAR_FACE = [[285,955],[305,963],[345,966],[354,975],[445,976]];
@@ -63,7 +82,7 @@ function atHeight(table, py) {
   return pa + (pb - pa) * Math.min(1, Math.max(0, (py - a) / (b - a)));
 }
 
-export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, photoFace = false, lacquer = false, linerInBody = false, screenFrom = 325, screenReach = .9, wrapScreen = false, spokes = 5, flatSeams = false, sideLine = true, smoothWindows = false, pillarScreen = false, shapedMirrors = false, rearLights = false, rearBumper = false, sculptedSpoiler = false, flushRear = false, tallerLid = false, tourerS = false, chromeBadges = false, handles = [], rearDrop = 0, deckX = null, bootGaps = false, sleekRear = false, lampFit = false, seamFit = false, smoothLamp = false, wrapLamp = false }) {
+export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, photoFace = false, lacquer = false, linerInBody = false, screenFrom = 325, screenReach = .9, wrapScreen = false, spokes = 5, flatSeams = false, sideLine = true, smoothWindows = false, pillarScreen = false, shapedMirrors = false, rearLights = false, rearBumper = false, sculptedSpoiler = false, flushRear = false, tallerLid = false, tourerS = false, chromeBadges = false, handles = [], rearDrop = 0, deckX = null, bootGaps = false, sleekRear = false, lampFit = false, seamFit = false, smoothLamp = false, wrapLamp = false, lampSlope = false, rearLines = false, doorSeams = false }) {
   paint.color.set(0x123f38);
   paint.metalness = .65;
   paint.roughness = .32;
@@ -344,7 +363,8 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
   }
   // From iteration 27 the line along the doors and behind the rear arch (SEAMS 3 and 4) is gone:
   // the photos of the green and the white car have no gap or strip there.
-  for (const seam of SEAMS.filter((_, i) => (fenderLine || i !== 2) && (sideLine || i < 3))) {
+  for (const seam of doorSeams ? DOOR_SEAMS_49
+    : SEAMS.filter((_, i) => (fenderLine || i !== 2) && (sideLine || i < 3))) {
     const points = front ? seam : seam.map(([px, py]) => [Math.max(px, 100), py]);
     if (flatSeams) gapLine(points);
     else line(points, black);
@@ -440,13 +460,22 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
   function addRearBumper() {
     // Profile from the lamp down to the undertray. Side-photo pixels for x/y,
     // metres for half width. The lip turns back out below the plate.
-    const profile = new THREE.CatmullRomCurve3([
-      [965,342,.745],[969,344,.762],[970,346,.77],[974,349,.782],
-      [979,352,.795],[980,354,.798],[980.6,362,.80],[980.4,371,.80],
-      [979,378,.796],[975.5,385,.787],[974.8,388,.784],
-      [976.5,391,.788],[977,393,.79],[976,395,.787],
-      [972,397,.777],[963,399,.75],[942,401,.70]
-    ].map(p => new THREE.Vector3(...p)), false, 'catmullrom');
+    const profilePts = rearLines
+      ? [
+        // Iteration 48: shift the upper corner down by 3-4 px so the highlight sits at py 356.
+        [965,342,.745],[969,344,.762],[970,346,.77],[974,349,.782],
+        [979,355,.8025],[980,357,.8055],[980.6,365,.80375],[980.4,373.4,.80],
+        [979,378,.796],[975.5,385,.787],[974.8,388,.784],
+        [976.5,391,.788],[977,393,.79],[976,395,.787],
+        [972,397,.777],[963,399,.75],[942,401,.70]
+      ] : [
+        [965,342,.745],[969,344,.762],[970,346,.77],[974,349,.782],
+        [979,352,.795],[980,354,.798],[980.6,362,.80],[980.4,371,.80],
+        [979,378,.796],[975.5,385,.787],[974.8,388,.784],
+        [976.5,391,.788],[977,393,.79],[976,395,.787],
+        [972,397,.777],[963,399,.75],[942,401,.70]
+      ];
+    const profile = new THREE.CatmullRomCurve3(profilePts.map(p => new THREE.Vector3(...p)), false, 'catmullrom');
     const smooth = (a,b,x) => {
       const t = Math.max(0,Math.min(1,(x-a)/(b-a)));
       return t*t*(3-2*t);
@@ -499,7 +528,7 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
       const flank = halfWidth(end,y) + .002 - .02*smooth(398,401,py);
       // Match the slope of the quarter panel at the seam and round into the rear face.
       const slope = (halfWidth(end-1,y)-halfWidth(end,y))*(corner-end);
-      const lateral = flushRear
+      let lateral = flushRear
         ? z + (flank-width)*smooth(0,1,wing) - slope*wing*wing*(1-wing)
           + (seamFit && wing > 0
             ? (() => {
@@ -508,6 +537,7 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
               })()
             : 0)
         : z + wing*(flank-width) + .007*Math.sin(Math.PI*wing);
+
 
       // Rounded trapezoidal recess, deeper at the top under the overhang.
       const dx = z - (.198 - .00055*(py-356));
@@ -552,7 +582,7 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
       // large-radius plan curve of rearWrap.js, the same curve the body corner above it follows.
       // The texture coordinate t runs with the arc length of the plan curve on a continuous
       // pitch, so the ribs and bands flow around the corner without a change of direction.
-      const wrap = createRearWrap({ halfWidth, toY, scale });
+      const wrap = createRearWrap({ halfWidth, toY, scale, slope47: lampSlope });
       const vBevel = 36;
       const lampPoint = (t, down, flat = false, lift = 0) => {
         const p = wrap.lampAt(t, down);
@@ -795,6 +825,16 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
       [.70,  915, 948, 286,   290],
       [.68,  918, 944, 293,   293]
     ];
+    if (rearLines) {
+      // Iteration 48: raise the outer stations so the spoiler ends above the fender crease.
+      for (let i = 5; i < stations.length; i++) {
+        const s = stations[i];
+        const topCut = i === 12 ? 12 : i === 11 ? 6 : i === 10 ? 2 : 0;
+        const baseCut = i === 12 ? 12 : i === 11 ? 8 : 6;
+        s[3] -= topCut;
+        s[4] -= baseCut;
+      }
+    }
     const sections = stations.map(([z,front,back,top,base]) => {
       const depth = base-top;
       const rise = lift * (1 - .5*THREE.MathUtils.smoothstep(z,.43,.62));

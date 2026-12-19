@@ -4,6 +4,22 @@ body { display: flex; flex-direction: column; align-items: center; justify-conte
 #stage { position: relative; width: min(100vw, calc((100vh - 140px) * 1000 / 668)); aspect-ratio: 1000 / 668; }
 #stage img, #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 #stage canvas { touch-action: none; }
+#stage #lines { pointer-events: none; }
+#compare-bar {
+  position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 3;
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 16px;
+  max-width: calc(100% - 20px); padding: 7px 16px; border-radius: 18px;
+  background: rgba(22, 26, 31, .76); color: #eef2f6; font-size: 13px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .3); backdrop-filter: blur(8px);
+}
+#compare-bar[hidden] { display: none; }
+#compare-bar label { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; cursor: pointer; user-select: none; }
+#compare-bar input[type=range] { width: 110px; accent-color: #43c8ff; cursor: pointer; }
+#compare-bar output { min-width: 36px; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+  #compare-bar { bottom: 6px; padding: 6px 10px; gap: 4px 10px; font-size: 12px; }
+  #compare-bar input[type=range] { width: 76px; }
+}
 nav { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }
 button { padding: 8px 18px; border: 1px solid #46515e; border-radius: 20px; background: #1b2027; color: inherit; cursor: pointer; }
 button.active { background: #dfe5ec; color: #101317; }
@@ -18,12 +34,19 @@ a { color: #9fc4e8; text-decoration: none; }
 
 /* Iteration and model of the shown version, with a list of all iterations */
 #about { display: flex; align-items: center; gap: 12px; padding: 6px 8px 6px 14px; border: 1px solid #46515e; border-radius: 14px; background: #1b2027; }
+body[data-paint-list] #about { flex-wrap: wrap; justify-content: center; gap: 8px 12px; max-width: calc(100vw - 16px); box-sizing: border-box; }
 #about strong { font-size: 16px; }
 #about #it-title { opacity: .75; }
 #about #it-model.unknown { opacity: .55; font-style: italic; }
 #about > a { font-size: 18px; padding: 2px 6px; }
 #about > a[hidden] { visibility: hidden; display: inline; }
 #about select { padding: 6px 10px; border: 1px solid #46515e; border-radius: 10px; background: inherit; color: inherit; font: inherit; max-width: 44vw; }
+body[data-paint-list] #about #it-pick { flex: 0 1 500px; min-width: 0; }
+#paint-control { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+#paint-control[hidden] { display: none; }
+#paint-dot { flex: none; width: 16px; height: 16px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, #dfe4e8 46%, #97a4b0); box-shadow: 0 0 0 1px #7f8b97, inset 0 0 0 1px rgba(255,255,255,.55); }
+#paint-dot[data-paint=green] { background: radial-gradient(circle at 35% 30%, #3f8f73, #0b3a2b 55%, #031811); box-shadow: 0 0 0 1px #0c2a20, inset 0 0 0 1px rgba(160,255,215,.35); }
+#paint-control select { max-width: none; cursor: pointer; }
 
 /* Iteration 7 and later: light room, so the page around the canvas is light too */
 body[data-light] { background: radial-gradient(circle at 50% 35%, #f4f2ee, #d9d6cf 80%); color: #2a2d31; }
@@ -39,8 +62,19 @@ body[data-light] a { color: #2a5f94; }
   background: radial-gradient(circle, white 1.5px, transparent 2px);
   pointer-events: none;
 }
+/* The colour list wraps the header onto a second row below 1280 px. */
+@media (max-width: 1279px) {
+  body[data-paint-list] #stage { width: min(100vw, calc((100vh - 180px) * 1000 / 668)); }
+}
 @media (max-width: 860px) {
   nav { gap: 5px; }
   button { padding: 7px 11px; }
-  #stage { width: min(100vw, calc((100vh - 190px) * 1000 / 668)); }
+  body[data-paint-list] #stage { width: min(100vw, calc((100vh - 220px) * 1000 / 668)); }
+}
+@media (max-width: 640px) {
+  body[data-paint-list] #about { width: calc(100vw - 16px); padding: 6px 8px; gap: 6px 8px; }
+  body[data-paint-list] #about > div { flex: 1 1 240px; min-width: 0; }
+  body[data-paint-list] #about #it-pick { flex: 1 1 100%; max-width: none; }
+  #paint-control { margin-inline: auto; }
+  body[data-paint-list] #stage { width: min(100vw, calc((100vh - 260px) * 1000 / 668)); }
 }

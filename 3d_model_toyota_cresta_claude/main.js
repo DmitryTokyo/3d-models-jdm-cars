@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { gapRibbon } from './hood.js';
 import { createRearWrap } from './rearWrap.js';
+import { createContours } from './contours.js';
+import { CAR_PAINTS, createBodyPaint, createNightStudio, applyBodyPaint } from './paint.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
@@ -132,9 +134,16 @@ function halfWidth(px, y) {
   const weight = smooth(px,808,927) * (1-smooth(px,938,960));
   const py = SIDE.ground - y*SIDE.scale;
   const line = py - 5 * (1-weight);
-  const shoulder = .024 * smooth(line,343,356) * (1-smooth(line,378,399));
+  const shoulderEnd = ITERATION >= 48
+    ? 359 - 3*smooth(px,927,940) - 3*smooth(px,945,972)
+    : 356;
+  const shoulder = .024 * smooth(line,ITERATION >= 48 ? 346 : 343,shoulderEnd) * (1-smooth(line,378,399));
   const lip = .009 * smooth(line,397,403) - .014 * smooth(line,404,410);
-  return width + weight * (shoulder + lip);
+  // Iteration 48: a soft crease highlight under the rear wing (side photo py 283).
+  const upper = ITERATION >= 48
+    ? .006 * Math.exp(-(((py - 283)/2)**2)) * smooth(px,890,905) * (1-smooth(px,930,948))
+    : 0;
+  return width + weight * (shoulder + lip) + upper;
 }
 
 // Vertical extent of the cross-section at one station.
@@ -160,8 +169,8 @@ if (ITERATION >= 31) {
   BOTTOM.splice(6, 3, [900, 405 + offset * .65], [937, 398 + offset], [966, 396 + offset]);
 }
 // Iteration 46 wraps the tail lamp and the body corner above it around the wing on one
-// large-radius plan curve (rearWrap.js).
-const rearWrap = ITERATION >= 46 ? createRearWrap({ halfWidth, toY, scale: SIDE.scale }) : null;
+// large-radius plan curve (rearWrap.js). Iteration 47 flattens the top edge to the photo slope.
+const rearWrap = ITERATION >= 46 ? createRearWrap({ halfWidth, toY, scale: SIDE.scale, slope47: ITERATION >= 47 }) : null;
 const NOSE = 100;                 // iteration 3 builds its own nose up to this column
 
 // Centres of the painted surrounds in the side photo. The belt line rises towards the rear.
@@ -526,7 +535,24 @@ sun.position.set(-3, 5, 4);
 scene.add(sun);
 
 // Physical, so iteration 18 can add a clear coat. With no coat it renders as the standard material.
-const paint = new THREE.MeshPhysicalMaterial({ color: 0x2f9c8f, metalness: .35, roughness: .38, side: THREE.DoubleSide });
+// From iteration 50 the body paint is the pearl material of paint.js, chosen from a list.
+const paintUniforms = { uPearl: { value: 0 } };
+const paint = ITERATION >= 50
+  ? createBodyPaint(paintUniforms)
+  : new THREE.MeshPhysicalMaterial({ color: 0x2f9c8f, metalness: .35, roughness: .38, side: THREE.DoubleSide });
+const paintMaps = { night: null, green: null };
+const askedPaint = new URLSearchParams(location.hash.slice(1)).get('paint');
+let paintKey = askedPaint && Object.hasOwn(CAR_PAINTS, askedPaint) ? askedPaint : 'night';
+function applyPaintLook(key) {
+  const look = applyBodyPaint(paint, key, paintMaps);
+  paintUniforms.uPearl.value = look.pearl;
+  // The nose shell is a clone of `paint` with its own polygon offset; it carries the same look.
+  scene.traverse(o => {
+    for (const m of o.material ? [].concat(o.material) : []) {
+      if (m !== paint && m.userData.paintClone) applyBodyPaint(m, key, paintMaps);
+    }
+  });
+}
 const body = bodyGeometry();
 scene.add(new THREE.Mesh(body, paint));
 
@@ -625,13 +651,13 @@ if (ITERATION >= 6) {
 
 if (ITERATION >= 2) {
   const { addDetails } = await import('./details.js');
-  const details = addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2, fenderLine: ITERATION < 4, wheelWell: ITERATION >= 4, rimInside: ITERATION >= 5, valve: ITERATION >= 6, brakes: ITERATION >= 8, realBrakes: ITERATION >= 9, broadSpokes: ITERATION >= 10, domedFace: ITERATION >= 11, photoFace: ITERATION >= 12, lacquer: ITERATION >= 13, linerInBody: ITERATION >= 14, screenFrom: ITERATION >= 20 ? 314 : 325, screenReach: ITERATION >= 20 ? 1 : .9, wrapScreen: ITERATION >= 20, spokes: ITERATION >= 8 ? 6 : 5, flatSeams: ITERATION >= 26, sideLine: ITERATION < 27, smoothWindows: ITERATION >= 28, pillarScreen: ITERATION >= 28, shapedMirrors: ITERATION >= 29, rearLights: ITERATION >= 30, rearBumper: ITERATION >= 31, sculptedSpoiler: ITERATION >= 33, flushRear: ITERATION >= 34, tallerLid: ITERATION >= 35, tourerS: ITERATION >= 36, chromeBadges: ITERATION >= 37, handles, rearDrop, bootGaps: ITERATION >= 41, sleekRear: ITERATION >= 42, lampFit: ITERATION >= 43, seamFit: ITERATION >= 44, smoothLamp: ITERATION >= 45, wrapLamp: ITERATION >= 46, deckX: ITERATION >= 40 ? deckX : null });
+  const details = addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2, fenderLine: ITERATION < 4, wheelWell: ITERATION >= 4, rimInside: ITERATION >= 5, valve: ITERATION >= 6, brakes: ITERATION >= 8, realBrakes: ITERATION >= 9, broadSpokes: ITERATION >= 10, domedFace: ITERATION >= 11, photoFace: ITERATION >= 12, lacquer: ITERATION >= 13, linerInBody: ITERATION >= 14, screenFrom: ITERATION >= 20 ? 314 : 325, screenReach: ITERATION >= 20 ? 1 : .9, wrapScreen: ITERATION >= 20, spokes: ITERATION >= 8 ? 6 : 5, flatSeams: ITERATION >= 26, sideLine: ITERATION < 27, smoothWindows: ITERATION >= 28, pillarScreen: ITERATION >= 28, shapedMirrors: ITERATION >= 29, rearLights: ITERATION >= 30, rearBumper: ITERATION >= 31, sculptedSpoiler: ITERATION >= 33, flushRear: ITERATION >= 34, tallerLid: ITERATION >= 35, tourerS: ITERATION >= 36, chromeBadges: ITERATION >= 37, handles, rearDrop, bootGaps: ITERATION >= 41, sleekRear: ITERATION >= 42, lampFit: ITERATION >= 43, seamFit: ITERATION >= 44, smoothLamp: ITERATION >= 45, wrapLamp: ITERATION >= 46, lampSlope: ITERATION >= 47, rearLines: ITERATION >= 48, doorSeams: ITERATION >= 49, deckX: ITERATION >= 40 ? deckX : null });
   if (ITERATION >= 44) weldRearSeam(body, details.bumperShell);
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
   scene.environmentIntensity = .7;
   sun.intensity = 1.2;
-  if (ITERATION >= 18) {
+  if (ITERATION >= 18 && ITERATION < 50) {
     // Deep bottle-green mica under a glossy clear coat: near-black pine green in shadow, emerald
     // jade where the light falls. Targets: shadow #0A1410, middle #132B21, glint #285642.
     paint.color.set(0x05301f);
@@ -659,8 +685,12 @@ if (ITERATION >= 2) {
       lamp.lookAt(0, 0, 0);
       studio.add(lamp);
     }
-    const studioMap = pmrem.fromScene(studio, .01).texture;
-    scene.traverse(o => { if (o.material?.userData?.lacquer) o.material.envMap = studioMap; });
+    paintMaps.green = pmrem.fromScene(studio, .01).texture;
+    scene.traverse(o => { if (o.material?.userData?.lacquer) o.material.envMap = paintMaps.green; });
+  }
+  if (ITERATION >= 50) {
+    paintMaps.night = createNightStudio(pmrem);
+    applyPaintLook(paintKey);
   }
 }
 if (ITERATION >= 3) {
@@ -695,6 +725,13 @@ const flat = new THREE.OrthographicCamera();
 
 const photo = document.getElementById('photo');
 const compare = document.getElementById('compare');
+const compareBar = document.getElementById('compare-bar');
+const lines = document.getElementById('lines');
+const contours = createContours(lines);
+const opacityInput = document.getElementById('model-opacity');
+const opacityOut = document.getElementById('model-opacity-out');
+const contoursInput = document.getElementById('contours');
+let modelOpacity = opacityInput.value / 100;
 if (ITERATION >= 3) {
   perspective.position.set(-5.6, 1.65, 4.4);
   controls.minDistance = 2;
@@ -731,6 +768,19 @@ center.addEventListener('click', () => {
   requestDraw();
 });
 
+// Over the photo every mesh becomes see-through for the chosen model opacity.
+function applyMaterials() {
+  scene.traverse(({ material }) => {
+    for (const m of material ? [].concat(material) : []) {   // a mesh may carry one material per part
+      if (m === grid.material || m.userData.fixed) continue;   // the room is hidden over a photo
+      m.userData.opacity ??= m.opacity;
+      m.transparent = !photo.hidden || m.userData.opacity < 1;
+      m.opacity = m.userData.opacity * (photo.hidden ? 1 : modelOpacity);
+      m.needsUpdate = true;
+    }
+  });
+}
+
 function show(name) {
   setPan(false);
   view = name in VIEWS ? name : 'free';
@@ -752,24 +802,47 @@ function show(name) {
     photo.src = PHOTOS + v.file;
   }
   photo.hidden = !v || !compare.checked;
-  scene.traverse(({ material }) => {
-    for (const m of material ? [].concat(material) : []) {   // a mesh may carry one material per part
-      if (m === grid.material || m.userData.fixed) continue;   // the room is hidden over a photo
-      m.userData.opacity ??= m.opacity;
-      m.transparent = !photo.hidden || m.userData.opacity < 1;
-      m.opacity = m.userData.opacity * (photo.hidden ? 1 : .55);
-      m.needsUpdate = true;
-    }
-  });
+  lines.hidden = !(v && compare.checked && contoursInput.checked);
+  if (lines.hidden) contours.clear();
+  applyMaterials();
   grid.visible = !v && !room;
   if (room) room.visible = !v;
   controls.enabled = !v;
   pan.hidden = !!v;
-  document.getElementById('overlay').hidden = !v;
+  compareBar.hidden = !v;
   for (const b of document.querySelectorAll('button[data-view]')) b.classList.toggle('active', b.dataset.view === view);
 }
 for (const b of document.querySelectorAll('button[data-view]')) b.addEventListener('click', () => show(b.dataset.view));
 compare.addEventListener('change', () => show(view));
+opacityInput.addEventListener('input', () => {
+  modelOpacity = opacityInput.value / 100;
+  opacityOut.textContent = `${opacityInput.value}%`;
+  applyMaterials();
+  requestDraw();
+});
+contoursInput.addEventListener('change', () => {
+  lines.hidden = !(VIEWS[view] && compare.checked && contoursInput.checked);
+  if (lines.hidden) contours.clear();
+  requestDraw();
+});
+
+// Body colour list of iteration 50: white night by default, bottle green as before. The choice
+// lives in the address after `#cam=...&paint=green`, so a copied view link keeps it.
+const paintControl = document.getElementById('paint-control');
+const paintPick = document.getElementById('paint-pick');
+const paintDot = document.getElementById('paint-dot');
+if (ITERATION >= 50) {
+  paintPick.replaceChildren(...Object.entries(CAR_PAINTS).map(([key, look]) => new Option(look.label, key, false, key === paintKey)));
+  paintControl.hidden = false;
+  paintDot.dataset.paint = paintKey;
+  paintPick.addEventListener('change', () => {
+    paintKey = paintPick.value;
+    applyPaintLook(paintKey);
+    paintDot.dataset.paint = paintKey;
+    writeHash();
+    requestDraw();
+  });
+}
 
 new ResizeObserver(() => renderer.setSize(canvas.clientWidth, canvas.clientHeight, false)).observe(canvas);
 show(view);
@@ -805,7 +878,7 @@ function writeHash() {
   const round = v => +v.toFixed(2);
   const cam = [...perspective.position.toArray(), ...controls.target.toArray(), perspective.fov].map(round).join(',');
   const mark = marks.map(m => m.map(v => +v.toFixed(3)).join(',')).join(';');
-  history.replaceState(null, '', `#cam=${cam}${mark ? `&mark=${mark}` : ''}`);
+  history.replaceState(null, '', `#cam=${cam}${mark ? `&mark=${mark}` : ''}${ITERATION >= 50 ? `&paint=${paintKey}` : ''}`);
 }
 function drawMarks() {
   if (!layer) return;
@@ -861,6 +934,7 @@ function draw() {
   frame = 0;
   controls.update();
   renderer.render(scene, VIEWS[view] && !(ITERATION >= 3 && view === 'front') ? flat : perspective);
+  if (!lines.hidden) contours.draw(canvas);
 }
 function requestDraw() {
   if (!frame) frame = requestAnimationFrame(draw);

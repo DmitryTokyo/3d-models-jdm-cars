@@ -170,11 +170,17 @@ export function addFront({ scene, paint, toX, toY, halfWidth, section, topAt, pi
     return mesh;
   }
 
-  // The nose wins the depth test over the small overlap with the body.
+  // The nose wins the depth test over the small overlap with the body. A clone keeps its
+  // polygon offset apart from the body; since iteration 50 it also keeps the paint shader hook.
   const nosePaint = paint.clone();
   nosePaint.polygonOffset = true;
   nosePaint.polygonOffsetFactor = -2;
   nosePaint.polygonOffsetUnits = -2;
+  if (paint.userData.pearlPaint) {
+    nosePaint.onBeforeCompile = paint.onBeforeCompile;
+    nosePaint.customProgramCacheKey = paint.customProgramCacheKey;
+    nosePaint.userData.paintClone = true;
+  }
 
   // Painted shell. It ends in the same crowned ring as the body.
   const topAtShare = s => edge + crown * Math.sqrt(Math.max(0, 1 - s * s));

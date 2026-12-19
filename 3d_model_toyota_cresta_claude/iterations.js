@@ -47,6 +47,10 @@ const ITERATIONS = [
   { title: 'непрерывные блики на стыке бампера и крыла', model: 'DeepSeek V4.1 Flash' },
   { title: 'плавный поворот заднего фонаря на угол крыла', model: 'DeepSeek V4.1 Flash' },
   { title: 'плавный обвод заднего фонаря вокруг угла без сгиба', model: 'DeepSeek V4.1 Flash' },
+  { title: 'пологий наклон верхней кромки заднего фонаря', model: 'DeepSeek V4.1 Flash' },
+  { title: 'три линии на заднем крыле и бампере по фото', model: 'DeepSeek V4.1 Flash' },
+  { title: 'швы дверей по контурам бокового фото', model: 'DeepSeek V4.1 Flash' },
+  { title: 'белая ночь и выбор цвета', model: 'DeepSeek V4.1 Flash' },
 ];
 
 // Runs before main.js (a module runs after the page is parsed), so main.js reads the
@@ -58,6 +62,7 @@ const ITERATIONS = [
   const { title, model } = ITERATIONS[n - 1];
   document.body.dataset.iteration = n;
   document.body.toggleAttribute('data-light', n >= 7);   // iteration 7 moved the car into a light room
+  document.body.toggleAttribute('data-paint-list', n >= 50);   // iteration 50 added the body colour list
   document.title = `Cresta JZX90 — итерация ${n}: ${title}`;
 
   document.getElementById('it-number').textContent = `Итерация ${n} из ${latest}`;

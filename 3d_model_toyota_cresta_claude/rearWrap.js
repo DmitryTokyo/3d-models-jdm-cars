@@ -40,11 +40,13 @@ export const BODY_JOIN = 949.18;   // where the body corner meets the flank
 export const BODY_COVER = .004;    // body cap rim tucked under the lens edge
 
 // Lamp edges on the rear face (side-photo py): the same curves as iteration 45.
-const topRear = t => 307 + 1.5 * (t / 440) ** 2;
+// Iteration 47 lowers the outer end of the top edge so the side strip falls at ~14-15 deg.
 const bottomRear = t => 343 + .8 * (t / 440) ** 2;
 // Outer end of the lamp: the top edge keeps falling in one convex arc to the front tip,
 // the bottom edge stays level.
 const TOP_END = 319.2, TOP_END_SLOPE = 52;        // py and py per metre of path at the tip
+const TOP_END_47 = 319.0, TOP_END_SLOPE_47 = 50;  // iteration 47: shallower, photo-matched top edge
+const TOP_REAR_K = 1.5, TOP_REAR_K_47 = 6.4;
 const BOTTOM_END = 343.9, BOTTOM_END_SLOPE = 1.5;
 
 const hermite = (u, a, ma, b, mb, L) => {
@@ -55,7 +57,11 @@ const hermite = (u, a, ma, b, mb, L) => {
 // receding towards the bottom as in photo 9.
 const tipAt = down => 930.0 + 5.4 * down ** 1.4 + 1.0 * (1 - down) ** 6;
 
-export function createRearWrap({ halfWidth, toY, scale }) {
+export function createRearWrap({ halfWidth, toY, scale, slope47 = false }) {
+  const topK = slope47 ? TOP_REAR_K_47 : TOP_REAR_K;
+  const topRear = t => 307 + topK * (t / 440) ** 2;
+  const topEnd = slope47 ? TOP_END_47 : TOP_END;
+  const topEndSlope = slope47 ? TOP_END_SLOPE_47 : TOP_END_SLOPE;
   const flankHeading = (px, y) => {
     const d = .25;
     const dz = halfWidth(px - d, y) - halfWidth(px + d, y);
@@ -108,7 +114,7 @@ export function createRearWrap({ halfWidth, toY, scale }) {
   }
 
   const outerEdge = (u, down, sTot, m0Top, m0Bottom) => {
-    const top = hermite(u, topRear(LAMP_T0), m0Top, TOP_END, TOP_END_SLOPE, sTot);
+    const top = hermite(u, topRear(LAMP_T0), m0Top, topEnd, topEndSlope, sTot);
     const bottom = hermite(u, bottomRear(LAMP_T0), m0Bottom, BOTTOM_END, BOTTOM_END_SLOPE, sTot);
     return toY(top + (bottom - top) * down);
   };
@@ -123,7 +129,7 @@ export function createRearWrap({ halfWidth, toY, scale }) {
     const x0 = LAMP_BACK + 2 * down;
     const z0 = zRear(yStart, down);
     const mPerT = z0 / LAMP_T0;
-    const m0Top = 3 * LAMP_T0 / 440 ** 2 / mPerT, m0Bottom = 1.6 * LAMP_T0 / 440 ** 2 / mPerT;
+    const m0Top = 2 * topK * LAMP_T0 / 440 ** 2 / mPerT, m0Bottom = 1.6 * LAMP_T0 / 440 ** 2 / mPerT;
     const pxEnd = tipAt(down);
     let sTot = .21, uJ = .46, corner, flank;
     for (let iter = 0; iter < 12; iter++) {
