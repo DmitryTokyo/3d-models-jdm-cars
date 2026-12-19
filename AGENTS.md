@@ -7,10 +7,8 @@
   - Run `npm install` in the repository root if `node_modules/` is missing.
   - Map `three` to `node_modules/three/build/three.module.js` in an import map. Use a relative path.
   - Map `three/addons/` to `node_modules/three/examples/jsm/`.
-- Use a single preview server for this repository at `http://127.0.0.1:8765/`. Check it before starting a server.
+- Use a single preview server for this repository at `http://127.0.0.1:8765/`. See **Start of work** below.
   - Reuse it for all pages and links. Leave it running after verification.
-  - If the port is free, serve the repository root on 8765 with `Cache-Control: no-store`
-    (for example, `python3 .tmp/serve.py 8765` if available).
   - Never start a preview on another port. If another project owns 8765, report the conflict and leave it running.
   - Stop any duplicate preview servers you started for this repository. Leave other projects alone.
 - Prioritize visual quality, smooth animations, and attention to detail.
@@ -22,6 +20,38 @@
   external browser. Also give the link in your answer.
 - Fix any errors found during verification.
 - Keep the implementation simple and self-contained.
+
+## Start of work
+
+Do these steps first, before any screenshot. Use these commands as written. Do not search for other ports, servers or
+libraries.
+
+1. Check the preview server:
+   `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/tools/serve.py`.
+   - `200`: the server of this repository runs. Use it.
+   - `000`: the port is free. Start the server in an Orca tab:
+     `orca terminal create --worktree path:<repo root> --title preview --command "python3 tools/serve.py 8765" --keep-open --json`.
+     Then check again.
+   - Other code: another project owns 8765. Report the conflict.
+2. Run `npm install` if `node_modules/` is missing.
+3. Python runs in the uv environment `~/dev/.virtualenvs/llm-experiments`. The `.envrc` file selects it through direnv.
+   The `.envrc` file also runs `uv sync` if the environment is missing.
+
+## Screenshots and image analysis
+
+- Open a page: `orca tab create --url <url> --focus`. Wait about 6 seconds for the scene to render.
+- Reload a page that is already open: `orca eval --expression "location.replace('<url>'); 1"`.
+  Add `?v=<random>` to the URL to skip the cache.
+- Take a screenshot: `orca screenshot --format png --json`. The `result.path` field has the file path.
+  Copy the file to `.tmp/` if you need it later.
+- Read and analyze images (photos and screenshots) with `direnv exec . python <script>`.
+  Your shell does not load direnv, so always start Python with `direnv exec .`. The environment has these packages:
+  - Pillow (`from PIL import Image`): open, crop, resize, compare, and put images side by side.
+  - numpy: pixel math and image differences.
+  - OpenCV (`import cv2`, headless): edges, contours, and feature detection.
+- Do not use the system `python3` for images. It has none of these packages.
+- Do not use `.venv/` in the repository root. It is an old environment.
+- To add a package, run `direnv exec . uv add <package>`. It writes the package to `pyproject.toml`.
 
 - Create and modify files only within your assigned working directory. The exception is `.tmp/`.
 - Put all temporary files (scripts, test files, screenshots, browser profiles) in `.tmp/` in the repository root.
