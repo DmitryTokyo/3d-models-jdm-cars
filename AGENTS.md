@@ -1,5 +1,6 @@
 # Visual Coding Experiment
 
+- This session runs in Orca. Use the `orca` CLI for its built-in browser, terminal tabs, and another agent running in a tab; confirm it by launching that agent and reading its terminal (see **Run another agent or model** below).
 - Build a complete, working visual application from the user's prompt.
 - Use HTML, CSS, and vanilla JavaScript.
 - Do not use external libraries unless explicitly requested. Exception: you can use Three.js (npm package `three`).
