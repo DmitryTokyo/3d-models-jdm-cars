@@ -490,6 +490,137 @@ function weldRearSeam(body, shell) {
   nor.needsUpdate = true;
 }
 
+// Iteration 54: the bumper shell is a grid whose columns change formula at fixed points of the
+// corner (start of the round, start of the side wing). Each change is a small kink, and the coat
+// drew it as a vertical light band. Its top rows under the lamp change the corner radius fast and
+// rippled. A Gaussian blur of the grid points along the corner and down the top rows removes the
+// kinks; the plate recess in the middle and the seam column stay as they are.
+function smoothBumperGrid(shell) {
+  const W = 480, H = 144, pos = shell.geometry.attributes.position;
+  const smooth = THREE.MathUtils.smoothstep;
+  const blur = (count, at, sigma, weightAt) => {
+    const src = Array.from({ length: count }, (_, k) => new THREE.Vector3().fromBufferAttribute(pos, at(k)));
+    const reach = Math.ceil(3 * sigma);
+    for (let k = 0; k < count; k++) {
+      const w = weightAt(k);
+      if (!w) continue;
+      const sum = new THREE.Vector3();
+      let total = 0;
+      for (let d = -reach; d <= reach; d++) {
+        const j = Math.min(count - 1, Math.max(0, k + d)), g = Math.exp(-.5 * (d / sigma) ** 2);
+        sum.addScaledVector(src[j], g);
+        total += g;
+      }
+      const p = src[k].clone().lerp(sum.divideScalar(total), w);
+      pos.setXYZ(at(k), p.x, p.y, p.z);
+    }
+  };
+  // Along each row, over the round corner and the wing, not on the seam column.
+  for (let iy = 0; iy <= H; iy++) {
+    blur(W + 1, ix => iy * (W + 1) + ix, 5, ix => {
+      const t = Math.abs(2 * ix / W - 1);
+      return smooth(t, .6, .68) * (1 - smooth(t, .975, .995));
+    });
+  }
+  // Down each column through the top rows under the lamp (py 342 to about 362).
+  for (let ix = 0; ix <= W; ix++) {
+    const t = Math.abs(2 * ix / W - 1);
+    const across = smooth(t, .6, .68) * (1 - smooth(t, .975, .995));
+    if (!across) continue;
+    blur(H + 1, iy => iy * (W + 1) + ix, 4, iy => iy === 0 ? 0 : across * (1 - smooth(iy, 40, 52)));
+  }
+  pos.needsUpdate = true;
+  shell.geometry.computeVertexNormals();
+}
+
+// Iteration 54: the quarter panel behind the rear wheel and the bumper corner under the lamp are
+// built from many small terms (shoulder, lip, seam fit). Under the mirror clear coat of iteration
+// 52 they read as dents: rings and ripples in the reflections. Here both panels are treated as one
+// side surface z = f(x, y). A local plane fit with a long kernel along the car and a short one
+// across it smooths the bumps but keeps the horizontal lines. The body, the bumper shell and the
+// dark seam strip take the same smoothed surface, so the seam stays closed, and the normals come
+// from the slope of the fit. The effect fades out towards the wheel arch, the lamp and the rear face.
+function smoothRearCorner(body, shell, strips) {
+  const SX = .07, SY = .012, CELL_X = 3 * SX, CELL_Y = 3 * SY;
+  const smooth = THREE.MathUtils.smoothstep;
+  const pxOf = x => x * SIDE.scale + SIDE.cx, pyOf = y => SIDE.ground - y * SIDE.scale;
+  const seamEnd = py => 937 - 2 * smooth(py, 345, 356) + 2 * smooth(py, 378, 390);
+  // Weight of a vertex: 0 outside the corner, 1 in the middle of it.
+  const weightOf = (x, y, nz) => {
+    const px = pxOf(x), py = pyOf(y);
+    return smooth(px, 832, 872) * smooth(py, 341, 349) * smooth(Math.abs(nz), .6, .85);
+  };
+  const items = [];
+  for (const [g, kind] of [[body.geometry ?? body, 'body'], [shell.geometry, 'shell']]) {
+    const pos = g.attributes.position, nor = g.attributes.normal;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      if (Math.abs(z) < .5 || pxOf(x) < 820) continue;
+      const nz = Math.abs(nor.getZ(i));
+      const w = weightOf(x, y, nz);
+      // Body vertices behind the seam sit under the bumper shell: they follow, but give no samples.
+      const hidden = kind === 'body' && pxOf(x) > seamEnd(pyOf(y)) + .3;
+      items.push({ g, i, x, y, z, w, hidden, sample: nz > .5 && !hidden });
+    }
+  }
+  const grid = new Map();
+  const key = (side, cx, cy) => `${side},${cx},${cy}`;
+  for (const it of items) {
+    if (!it.sample) continue;
+    const k = key(Math.sign(it.z), Math.floor(it.x / CELL_X), Math.floor(it.y / CELL_Y));
+    (grid.get(k) ?? grid.set(k, []).get(k)).push(it);
+  }
+  // Weighted least squares of |z| = a + b dx + c dy around (x, y).
+  const fit = (x, y, side) => {
+    let s0 = 0, sx = 0, sy = 0, sxx = 0, sxy = 0, syy = 0, sz = 0, sxz = 0, syz = 0;
+    const cx = Math.floor(x / CELL_X), cy = Math.floor(y / CELL_Y);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      for (const o of grid.get(key(side, cx + i, cy + j)) ?? []) {
+        const dx = o.x - x, dy = o.y - y;
+        const w = Math.exp(-.5 * ((dx / SX) ** 2 + (dy / SY) ** 2));
+        if (w < 1e-4) continue;
+        const z = Math.abs(o.z);
+        s0 += w; sx += w * dx; sy += w * dy; sxx += w * dx * dx; sxy += w * dx * dy; syy += w * dy * dy;
+        sz += w * z; sxz += w * dx * z; syz += w * dy * z;
+      }
+    }
+    if (s0 < 1e-6) return null;
+    const m = new THREE.Matrix3().set(s0, sx, sy, sx, sxx, sxy, sy, sxy, syy);
+    if (Math.abs(m.determinant()) < 1e-18) return null;
+    const v = new THREE.Vector3(sz, sxz, syz).applyMatrix3(m.invert());
+    return { f: v.x, fx: v.y, fy: v.z };
+  };
+  const touched = new Set();
+  const results = items.filter(it => it.w > 0).map(it => ({ it, r: fit(it.x, it.y, Math.sign(it.z)) }));
+  for (const { it, r } of results) {
+    if (!r) continue;
+    const side = Math.sign(it.z), pos = it.g.attributes.position, nor = it.g.attributes.normal;
+    const target = it.hidden ? Math.min(Math.abs(it.z), r.f - .002) : r.f;
+    pos.setZ(it.i, side * (Math.abs(it.z) + (target - Math.abs(it.z)) * it.w));
+    const own = new THREE.Vector3().fromBufferAttribute(nor, it.i);
+    const n = new THREE.Vector3(-r.fx, -r.fy, side).normalize();
+    if (own.dot(n) < 0) n.negate();
+    n.lerp(own, 1 - it.w).normalize();
+    nor.setXYZ(it.i, n.x, n.y, n.z);
+    touched.add(it.g);
+  }
+  // The dark strip in the seam lies 1 mm above the surface.
+  for (const strip of strips) {
+    const pos = strip.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), side = Math.sign(z);
+      const w = weightOf(x, y, 1), r = w > 0 && fit(x, y, side);
+      if (r) pos.setZ(i, side * (Math.abs(z) + (r.f + .001 - Math.abs(z)) * w));
+    }
+    pos.needsUpdate = true;
+    strip.geometry.computeBoundingSphere();
+  }
+  for (const g of touched) {
+    g.attributes.position.needsUpdate = g.attributes.normal.needsUpdate = true;
+    g.computeBoundingSphere();
+  }
+}
+
 // The curvature changes a little at the join and the light shows it as a soft stripe. In a
 // narrow band on both sides the normals are blurred, so the shading runs on without it.
 function blurBand(body, parts, join) {
@@ -659,7 +790,9 @@ if (ITERATION >= 6) {
 if (ITERATION >= 2) {
   const { addDetails } = await import('./details.js');
   const details = addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2, fenderLine: ITERATION < 4, wheelWell: ITERATION >= 4, rimInside: ITERATION >= 5, valve: ITERATION >= 6, brakes: ITERATION >= 8, realBrakes: ITERATION >= 9, broadSpokes: ITERATION >= 10, domedFace: ITERATION >= 11, photoFace: ITERATION >= 12, lacquer: ITERATION >= 13, linerInBody: ITERATION >= 14, screenFrom: ITERATION >= 20 ? 314 : 325, screenReach: ITERATION >= 20 ? 1 : .9, wrapScreen: ITERATION >= 20, spokes: ITERATION >= 8 ? 6 : 5, flatSeams: ITERATION >= 26, sideLine: ITERATION < 27, smoothWindows: ITERATION >= 28, pillarScreen: ITERATION >= 28, shapedMirrors: ITERATION >= 29, rearLights: ITERATION >= 30, rearBumper: ITERATION >= 31, sculptedSpoiler: ITERATION >= 33, flushRear: ITERATION >= 34, tallerLid: ITERATION >= 35, tourerS: ITERATION >= 36, chromeBadges: ITERATION >= 37, handles, rearDrop, bootGaps: ITERATION >= 41, sleekRear: ITERATION >= 42, lampFit: ITERATION >= 43, seamFit: ITERATION >= 44, smoothLamp: ITERATION >= 45, wrapLamp: ITERATION >= 46, lampSlope: ITERATION >= 47, rearLines: ITERATION >= 48, doorSeams: ITERATION >= 49, deckX: ITERATION >= 40 ? deckX : null });
+  if (ITERATION >= 54) smoothBumperGrid(details.bumperShell);
   if (ITERATION >= 44) weldRearSeam(body, details.bumperShell);
+  if (ITERATION >= 54) smoothRearCorner(body, details.bumperShell, details.seamStrips);
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
   scene.environmentIntensity = .7;
@@ -696,7 +829,7 @@ if (ITERATION >= 2) {
     scene.traverse(o => { if (o.material?.userData?.lacquer) o.material.envMap = paintMaps.green; });
   }
   if (ITERATION >= 50) {
-    if (ITERATION >= 52) paintMaps.studio = createShowroomStudio(pmrem);
+    if (ITERATION >= 52) paintMaps.studio = createShowroomStudio(pmrem, ITERATION >= 55);
     else paintMaps.night = createNightStudio(pmrem);
     applyPaintLook(paintKey);
   }

@@ -95,6 +95,7 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
   const red = material(0xa3101a, .12, .3, { emissive: 0x2a0004 });
   const garnish = material(0x4a070c, .1, .4);
   let bumperShell = null;
+  const seamStrips = [];
 
   const sidePoint = (px, py, z, lift) => [toX(px), toY(py), z * (halfWidth(px, toY(py)) + lift)];
 
@@ -552,12 +553,12 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
     bumperShell = shell;
 
     for (const side of [-1,1]) {
-      scene.add(surface((u,v) => {
+      seamStrips.push(scene.add(surface((u,v) => {
         const py = 344+54*u;
         const px = 937-2*smooth(345,356,py)+2*smooth(378,390,py)-.65*v;
         const y = toY(py) - drop(py);
         return [toX(px),y,side*(halfWidth(px,y)+(seamFit ? .001 : .003))];
-      },black,64,1));
+      },black,64,1)).children.at(-1));
     }
     add(new THREE.BoxGeometry(.012,.171,.342),black,[toX(968),toY(371) - rearDrop/2,0]);
     add(new THREE.BoxGeometry(.004,.157,.33),material(0xe4e4dd,.42),[toX(970),toY(371) - rearDrop/2,0]);
@@ -1554,7 +1555,7 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
       scene.add(rim);
     }
   }
-  if (seamFit) return { bumperShell };
+  if (seamFit) return { bumperShell, seamStrips };
 }
 
 // Unit-width moulding shared by the boot and four centre caps. Offset inner

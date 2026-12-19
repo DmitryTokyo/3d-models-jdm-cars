@@ -38,6 +38,12 @@ const GREEN_52 = {
   pearl: 0,
   env: 'studio',
 };
+// Iteration 55 softens the coat of iteration 52, which was a perfect mirror and turned every
+// millimetre of unevenness into a dent. A factory coat of the nineties has a light orange peel:
+// the highlights stay clear but their edges blur. The pearl base under the coat is satin, so
+// the silver metallic look goes down as well. The studio strips are dimmer and the walls lighter.
+const NIGHT_55 = { metalness: .45, roughness: .3, clearcoatRoughness: .065 };
+const GREEN_55 = { clearcoatRoughness: .06 };
 export const CAR_PAINTS = {
   night: {
     label: 'Белая ночь',
@@ -157,13 +163,13 @@ export function createNightStudio(pmrem) {
     let k = 1;
     while (k < stops.length - 1 && y > stops[k][0]) k++;
     const [a, ca] = stops[k - 1], [b, cb] = stops[k];
-    const c = ca.clone().lerp(cb, Math.min(1, Math.max(0, (y - a) / (b - a))));
+    const c = ca.clone().lerp(cb, Math.min(1, Math.max(0, (y - a) / (b - a)))).lerp(new THREE.Color('#5a626b'), lift);
     domeColors.push(c.r, c.g, c.b);
   }
   domeGeometry.setAttribute('color', new THREE.Float32BufferAttribute(domeColors, 3));
   studio.add(new THREE.Mesh(domeGeometry, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
   const lamp = (x, y, z, w, h, k, tint) => {
-    const panel = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(tint).multiplyScalar(k), side: THREE.DoubleSide }));
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(tint).multiplyScalar(k * dim), side: THREE.DoubleSide }));
     panel.position.set(x, y, z);
     panel.lookAt(0, 0, 0);
     studio.add(panel);
@@ -179,7 +185,9 @@ export function createNightStudio(pmrem) {
 // A dark studio ringed with rows of bright strip soft boxes, with dark gaps between them.
 // Every curved panel mirrors a piece of this pattern, so the clear coat draws sharp highlights
 // that run along the hood and shoulders and slide as the camera orbits.
-export function createShowroomStudio(pmrem) {
+// `soft` (iteration 55) lifts the dark walls and dims the strips, so the reflections are calmer.
+export function createShowroomStudio(pmrem, soft = false) {
+  const lift = soft ? .35 : 0, dim = soft ? .6 : 1;
   const studio = new THREE.Scene();
   const domeGeometry = new THREE.SphereGeometry(16, 64, 32);
   const position = domeGeometry.attributes.position;
@@ -204,7 +212,7 @@ export function createShowroomStudio(pmrem) {
   // One ring panel: theta and arc in degrees along the horizon, y and height in meters.
   const ring = (theta, arc, y, height, k, tint) => {
     const panel = new THREE.Mesh(new THREE.CylinderGeometry(10, 10, height, 1, 1, true, THREE.MathUtils.degToRad(theta), THREE.MathUtils.degToRad(arc)),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(tint).multiplyScalar(k), side: THREE.BackSide }));
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(tint).multiplyScalar(k * dim), side: THREE.BackSide }));
     panel.position.y = y;
     studio.add(panel);
   };
@@ -219,7 +227,7 @@ export function createShowroomStudio(pmrem) {
   row(13, 8, 6, 39, 3.8, 2.4, 15, '#ffffff');      // tall thin tubes: crisp light streaks
   // Broad soft ceiling with three long bright strips: curved top panels mirror them.
   const slab = (w, d, y, k, tint, z = 0, x = 0) => {
-    const panel = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color: new THREE.Color(tint).multiplyScalar(k), side: THREE.DoubleSide }));
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color: new THREE.Color(tint).multiplyScalar(k * dim), side: THREE.DoubleSide }));
     panel.rotation.x = Math.PI / 2;
     panel.position.set(x, y, z);
     studio.add(panel);
@@ -231,12 +239,13 @@ export function createShowroomStudio(pmrem) {
 }
 
 // Iteration 50 keeps the lighter white night it was made with, 51 the darker one; from 52 the
-// list uses the playing silver pearl and the shared showroom.
+// list uses the playing silver pearl and the shared showroom; from 55 with a softer coat.
 export function paintLook(key, iteration = Infinity) {
   const look = CAR_PAINTS[key] ?? CAR_PAINTS.night;
   if (iteration >= 52) {
-    if (look === CAR_PAINTS.night) return { ...look, ...NIGHT_52 };
-    if (look === CAR_PAINTS.green) return { ...look, ...GREEN_52 };
+    const soft = iteration >= 55;
+    if (look === CAR_PAINTS.night) return { ...look, ...NIGHT_52, ...(soft ? NIGHT_55 : {}) };
+    if (look === CAR_PAINTS.green) return { ...look, ...GREEN_52, ...(soft ? GREEN_55 : {}) };
   }
   return iteration < 51 && look === CAR_PAINTS.night ? { ...look, ...NIGHT_50 } : look;
 }
