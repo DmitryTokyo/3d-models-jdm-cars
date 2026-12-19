@@ -18,7 +18,7 @@ const LIFT = .0008;
 // A dark ribbon that lies on the paint along a path of surface points. The middle is black: the
 // gap itself, about 3 mm. To both sides it fades out, like the shadow of the panel edges rolling
 // into the gap; on the photos this makes the gap read from far away. The door seams use it too.
-let gapMaterial, bootMaterial;
+let gapMaterial, fadeMaterial, bootMaterial;
 function gap() {
   if (gapMaterial) return gapMaterial;
   const fade = document.createElement('canvas');
@@ -42,11 +42,17 @@ function gap() {
     alphaMap: new THREE.CanvasTexture(fade),
     polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6,
   });
+  // Same material, kept in the transparent pass even when the photo is hidden: there the bonnet
+  // gaps draw after the nose shell, which otherwise hides the gap on the front corner. Below 1,
+  // so the photo switch in main.js keeps `transparent` true and the fade still works.
+  fadeMaterial = gapMaterial.clone();
+  fadeMaterial.opacity = .999;
+  fadeMaterial.userData.opacity = .999;
   return gapMaterial;
 }
 
 // `points` lie on the paint, `normals` point out of it.
-export function gapRibbon(scene, points, normals, { width = WIDTH, dark = false } = {}) {
+export function gapRibbon(scene, points, normals, { width = WIDTH, dark = false, fade = false } = {}) {
   const positions = [], uvs = [], index = [];
   points.forEach((p, i) => {
     const t = points[Math.min(i + 1, points.length - 1)].clone().sub(points[Math.max(i - 1, 0)]).normalize();
@@ -69,7 +75,7 @@ export function gapRibbon(scene, points, normals, { width = WIDTH, dark = false 
       side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6
     });
     scene.add(new THREE.Mesh(geometry,bootMaterial));
-  } else scene.add(new THREE.Mesh(geometry,mat));
+  } else scene.add(new THREE.Mesh(geometry, fade ? fadeMaterial : mat));
 }
 
 export function addHoodGaps({ scene, front, join, section, halfWidth, toX }) {
@@ -90,7 +96,7 @@ export function addHoodGaps({ scene, front, join, section, halfWidth, toX }) {
       const p = f(a, b);
       return n.dot(p.sub(centre)) < 0 ? n.negate() : n;
     });
-    gapRibbon(scene, points, normals);
+    gapRibbon(scene, points, normals, { fade: true });
   }
 
   const N = 120;
