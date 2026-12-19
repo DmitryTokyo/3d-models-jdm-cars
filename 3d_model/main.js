@@ -699,7 +699,9 @@ if (ITERATION >= 56) {
   // panels showed through as a glow under the bumpers, and the baked shadow lost its middle.
   // A dark underbody tray closes it just above the sill line.
   const tray = new THREE.Shape();
-  const [x0, x1, z, r] = [-2.05, 1.85, .8, .35];
+  // Iteration 57 ends the tray in front of the rear axle: behind it hang the suspension and
+  // the exhaust under a higher boot floor.
+  const [x0, x1, z, r] = [-2.05, ITERATION >= 57 ? 1.02 : 1.85, .8, ITERATION >= 57 ? .2 : .35];
   tray.moveTo(x0 + r, -z);
   tray.lineTo(x1 - r, -z);
   tray.quadraticCurveTo(x1, -z, x1, -z + r);
@@ -709,10 +711,56 @@ if (ITERATION >= 56) {
   tray.quadraticCurveTo(x0, z, x0, z - r);
   tray.lineTo(x0, -z + r);
   tray.quadraticCurveTo(x0, -z, x0 + r, -z);
-  const underbody = new THREE.Mesh(new THREE.ShapeGeometry(tray, 8).rotateX(Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: 0x0c0d0f, roughness: .9, side: THREE.DoubleSide }));
+  // At a grazing angle the rough standard material still mirrored the bright studio, and the
+  // tray showed as a light band under the rear bumper. From iteration 57 it has no reflection.
+  const trayMat = ITERATION >= 57
+    ? new THREE.MeshLambertMaterial({ color: 0x060708, side: THREE.DoubleSide })
+    : new THREE.MeshStandardMaterial({ color: 0x0c0d0f, roughness: .9, side: THREE.DoubleSide });
+  const underbody = new THREE.Mesh(new THREE.ShapeGeometry(tray, 8).rotateX(Math.PI / 2), trayMat);
   underbody.position.y = .22;
   scene.add(underbody);
+  if (ITERATION >= 57) addRearUnderside(trayMat);
+}
+
+// Under the rear bumper the photos (rear/cresta-7, left-side-rear/cresta-10) show dark parts:
+// the boot floor with the spare wheel well, the fuel tank, the rear axle with the differential
+// and the arms to the hubs, and the muffler on the right with the pipe to the tip.
+function addRearUnderside(floorMat) {
+  const dark = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: .75, metalness: .4, envMapIntensity: .3 });
+  const rusty = new THREE.MeshStandardMaterial({ color: 0x1d1b19, roughness: .9, metalness: .2, envMapIntensity: .2 });
+  const part = (geometry, mat, x, y, z) => {
+    const mesh = new THREE.Mesh(geometry, mat);
+    mesh.position.set(x, y, z);
+    scene.add(mesh);
+    return mesh;
+  };
+  const axleX = toX(WHEELS[1]), hubY = toY(WHEEL_Y);
+  // Boot floor just above the bumper bottom, and the step down to the tray in front of it.
+  part(new THREE.PlaneGeometry(1.3, 1.3).rotateX(Math.PI / 2), floorMat, 1.67, .37, 0);
+  part(new THREE.PlaneGeometry(.15, 1.3).rotateY(Math.PI / 2), floorMat, 1.02, .295, 0);
+  // Fuel tank in front of the axle and the spare wheel well behind it.
+  part(new THREE.BoxGeometry(.42, .14, 1.1), rusty, .8, .29, 0);
+  part(new THREE.CylinderGeometry(.34, .32, .1, 32), rusty, 1.86, .32, .08);
+  // Subframe across the car, the differential with its cover and the drive shafts to the hubs.
+  part(new THREE.BoxGeometry(.09, .07, 1.25), dark, axleX - .17, .31, 0);
+  part(new THREE.SphereGeometry(.12, 24, 16).scale(1.1, .85, 1), dark, axleX, .27, 0);
+  part(new THREE.CylinderGeometry(.08, .08, .05, 24).rotateZ(Math.PI / 2), rusty, axleX + .12, .27, 0);
+  part(new THREE.CylinderGeometry(.03, .03, 1.3, 12).rotateX(Math.PI / 2), dark, axleX, hubY - .02, 0);
+  part(new THREE.CylinderGeometry(.04, .04, 1, 12).rotateZ(Math.PI / 2), dark, axleX - .6, .27, 0);
+  for (const side of [-1, 1]) {
+    // Lower arm from the subframe out to the hub, and the damper up into the arch.
+    const arm = part(new THREE.BoxGeometry(.08, .035, .5), dark, axleX + .02, .2, side * .5);
+    arm.rotation.x = side * -.12;
+    const damper = part(new THREE.CylinderGeometry(.028, .028, .34, 12), dark, axleX - .07, .36, side * .6);
+    damper.rotation.x = side * .15;
+  }
+  // Muffler on the right side and the pipe that ends at the chrome tip (details.js).
+  const tipX = toX(980) - .25, tipY = toY(401) - rearDrop;
+  part(new THREE.CylinderGeometry(.08, .08, .45, 32).scale(1, 1, 1.4).rotateZ(Math.PI / 2), rusty, 1.74, .28, -.42);
+  const link = new THREE.Vector3(tipX, tipY, -.56).sub(new THREE.Vector3(1.96, .28, -.45));
+  const pipe = part(new THREE.CylinderGeometry(.03, .03, link.length(), 12), dark, 1.96 + link.x / 2, .28 + link.y / 2, -.45 + link.z / 2);
+  pipe.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), link.clone().normalize());
+  part(new THREE.CylinderGeometry(.03, .03, 1.2, 12).rotateZ(Math.PI / 2), dark, 1.02, .2, -.36);
 }
 
 const rubber = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: .9 });
@@ -810,7 +858,7 @@ if (ITERATION >= 6) {
 
 if (ITERATION >= 2) {
   const { addDetails } = await import('./details.js');
-  const details = addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2, fenderLine: ITERATION < 4, wheelWell: ITERATION >= 4, rimInside: ITERATION >= 5, valve: ITERATION >= 6, brakes: ITERATION >= 8, realBrakes: ITERATION >= 9, broadSpokes: ITERATION >= 10, domedFace: ITERATION >= 11, photoFace: ITERATION >= 12, lacquer: ITERATION >= 13, linerInBody: ITERATION >= 14, screenFrom: ITERATION >= 20 ? 314 : 325, screenReach: ITERATION >= 20 ? 1 : .9, wrapScreen: ITERATION >= 20, spokes: ITERATION >= 8 ? 6 : 5, flatSeams: ITERATION >= 26, sideLine: ITERATION < 27, smoothWindows: ITERATION >= 28, pillarScreen: ITERATION >= 28, shapedMirrors: ITERATION >= 29, rearLights: ITERATION >= 30, rearBumper: ITERATION >= 31, sculptedSpoiler: ITERATION >= 33, flushRear: ITERATION >= 34, tallerLid: ITERATION >= 35, tourerS: ITERATION >= 36, chromeBadges: ITERATION >= 37, handles, rearDrop, bootGaps: ITERATION >= 41, sleekRear: ITERATION >= 42, lampFit: ITERATION >= 43, seamFit: ITERATION >= 44, smoothLamp: ITERATION >= 45, wrapLamp: ITERATION >= 46, lampSlope: ITERATION >= 47, rearLines: ITERATION >= 48, doorSeams: ITERATION >= 49, deckX: ITERATION >= 40 ? deckX : null });
+  const details = addDetails({ scene, paint, toX, toY, halfWidth, section, wheels: WHEELS, wheelY: WHEEL_Y, scale: SIDE.scale, front: ITERATION === 2, fenderLine: ITERATION < 4, wheelWell: ITERATION >= 4, rimInside: ITERATION >= 5, valve: ITERATION >= 6, brakes: ITERATION >= 8, realBrakes: ITERATION >= 9, broadSpokes: ITERATION >= 10, domedFace: ITERATION >= 11, photoFace: ITERATION >= 12, lacquer: ITERATION >= 13, linerInBody: ITERATION >= 14, screenFrom: ITERATION >= 20 ? 314 : 325, screenReach: ITERATION >= 20 ? 1 : .9, wrapScreen: ITERATION >= 20, spokes: ITERATION >= 8 ? 6 : 5, flatSeams: ITERATION >= 26, sideLine: ITERATION < 27, smoothWindows: ITERATION >= 28, pillarScreen: ITERATION >= 28, shapedMirrors: ITERATION >= 29, rearLights: ITERATION >= 30, rearBumper: ITERATION >= 31, sculptedSpoiler: ITERATION >= 33, flushRear: ITERATION >= 34, tallerLid: ITERATION >= 35, tourerS: ITERATION >= 36, chromeBadges: ITERATION >= 37, handles, rearDrop, bootGaps: ITERATION >= 41, sleekRear: ITERATION >= 42, lampFit: ITERATION >= 43, seamFit: ITERATION >= 44, smoothLamp: ITERATION >= 45, wrapLamp: ITERATION >= 46, lampSlope: ITERATION >= 47, rearLines: ITERATION >= 48, doorSeams: ITERATION >= 49, wideGlass: ITERATION >= 57, deckX: ITERATION >= 40 ? deckX : null });
   if (ITERATION >= 54) smoothBumperGrid(details.bumperShell);
   if (ITERATION >= 44) weldRearSeam(body, details.bumperShell);
   if (ITERATION >= 54) smoothRearCorner(body, details.bumperShell, details.seamStrips);

@@ -82,7 +82,7 @@ function atHeight(table, py) {
   return pa + (pb - pa) * Math.min(1, Math.max(0, (py - a) / (b - a)));
 }
 
-export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, photoFace = false, lacquer = false, linerInBody = false, screenFrom = 325, screenReach = .9, wrapScreen = false, spokes = 5, flatSeams = false, sideLine = true, smoothWindows = false, pillarScreen = false, shapedMirrors = false, rearLights = false, rearBumper = false, sculptedSpoiler = false, flushRear = false, tallerLid = false, tourerS = false, chromeBadges = false, handles = [], rearDrop = 0, deckX = null, bootGaps = false, sleekRear = false, lampFit = false, seamFit = false, smoothLamp = false, wrapLamp = false, lampSlope = false, rearLines = false, doorSeams = false }) {
+export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels, wheelY, scale, front, fenderLine = true, wheelWell = false, rimInside = false, valve = false, brakes = false, realBrakes = false, broadSpokes = false, domedFace = false, photoFace = false, lacquer = false, linerInBody = false, screenFrom = 325, screenReach = .9, wrapScreen = false, spokes = 5, flatSeams = false, sideLine = true, smoothWindows = false, pillarScreen = false, shapedMirrors = false, rearLights = false, rearBumper = false, sculptedSpoiler = false, flushRear = false, tallerLid = false, tourerS = false, chromeBadges = false, handles = [], rearDrop = 0, deckX = null, bootGaps = false, sleekRear = false, lampFit = false, seamFit = false, smoothLamp = false, wrapLamp = false, lampSlope = false, rearLines = false, doorSeams = false, wideGlass = false }) {
   paint.color.set(0x123f38);
   paint.metalness = .65;
   paint.roughness = .32;
@@ -251,12 +251,17 @@ export function addDetails({ scene, paint, toX, toY, halfWidth, section, wheels,
       const t = z/halfWidth(px,edge);
       return [deckX(px,z),edge+crown*Math.sqrt(1-t*t)+lift,z];
     };
+    // From iteration 57 the glass starts right at the end of the roof and covers 94% of the
+    // top at its upper edge, so the C-pillars are thin strips as on the rear photo cresta-7.
+    // Before, a painted band of the roof and wide pillars framed a smaller pane.
+    const [top, topWidth, widen] = wideGlass ? [690, .56, .135] : [702, .494, .177];
     function rearPane(u,v,inset,lift) {
       const t = 2*v-1;
-      const px = 702+inset + (123-2*inset)*u + 4*t*t*(1-u);
-      const width = .494 + .177*u + .012*Math.sin(Math.PI*u) - inset/scale;
+      const len = 825 - top;
+      const px = top+inset + (len-2*inset)*u + 4*t*t*(1-u);
+      const width = topWidth + widen*u + .012*Math.sin(Math.PI*u) - inset/scale;
       const r = .071 - inset/scale;
-      const d = Math.min(u,1-u)*(123-2*inset)/scale;
+      const d = Math.min(u,1-u)*(len-2*inset)/scale;
       const cut = d < r ? r - Math.sqrt(d*(2*r-d)) : 0;
       return crownPoint(px,t*(width-cut),lift);
     }

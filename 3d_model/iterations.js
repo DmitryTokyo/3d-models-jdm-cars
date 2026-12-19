@@ -57,6 +57,7 @@ const ITERATIONS = [
   { title: 'угол за задним колесом без вмятин', model: 'Opus 5.5, низкие усилия' },
   { title: 'мягкий заводской лак', model: 'Opus 5.5, низкие усилия' },
   { title: 'фотостудия: циклорама, световые панели и софтбоксы', model: 'Opus 5.5, низкие усилия' },
+  { title: 'большое заднее стекло и подвеска под задним бампером', model: 'Opus 5.5, низкие усилия' },
 ];
 
 // Runs before main.js (a module runs after the page is parsed), so main.js reads the
