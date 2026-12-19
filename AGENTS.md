@@ -21,6 +21,26 @@
 - Fix any errors found during verification.
 - Keep the implementation simple and self-contained.
 
+## Workspace
+
+This repository is in the workspace `/Users/andimeon/dev/projects/3d-cars-workspace`. The workspace has these folders:
+
+- `worktrees/`: git worktrees of this repository. Create each new worktree here.
+- `assets/`: large files outside git.
+- `secrets/.env`: secrets. `.envrc` loads them. Do not commit secrets.
+- `.venv/`: the Python environment of the repository and all worktrees. uv manages it.
+- `.ai/`: local agent files outside git.
+
+## Agent files
+
+Keep all agent files in `/Users/andimeon/dev/projects/3d-cars-workspace/.ai/`. Do not put them in the repository.
+
+- Put temporary files in `.ai/.tmp/`.
+- Keep the files of a task in `.ai/tasks/<task>/` while you work on it.
+- Move the task folder to `.ai/done/` when the task is finished.
+
+When a skill or a rule names `.ai/`, use `/Users/andimeon/dev/projects/3d-cars-workspace/.ai/`.
+
 ## Start of work
 
 Do these steps first, before any screenshot. Use these commands as written. Do not search for other ports, servers or
@@ -34,7 +54,7 @@ libraries.
      Then check again.
    - Other code: another project owns 8765. Report the conflict.
 2. Run `npm install` if `node_modules/` is missing.
-3. Python runs in the uv environment `~/dev/.virtualenvs/llm-experiments`. The `.envrc` file selects it through direnv.
+3. Python runs in the uv environment `/Users/andimeon/dev/projects/3d-cars-workspace/.venv`. The `.envrc` file selects it through direnv.
    The `.envrc` file also runs `uv sync` if the environment is missing.
 
 ## Screenshots and image analysis
@@ -43,19 +63,18 @@ libraries.
 - Reload a page that is already open: `orca eval --expression "location.replace('<url>'); 1"`.
   Add `?v=<random>` to the URL to skip the cache.
 - Take a screenshot: `orca screenshot --format png --json`. The `result.path` field has the file path.
-  Copy the file to `.tmp/` if you need it later.
+  Copy the file to `/Users/andimeon/dev/projects/3d-cars-workspace/.ai/.tmp/` if you need it later.
 - Read and analyze images (photos and screenshots) with `direnv exec . python <script>`.
   Your shell does not load direnv, so always start Python with `direnv exec .`. The environment has these packages:
   - Pillow (`from PIL import Image`): open, crop, resize, compare, and put images side by side.
   - numpy: pixel math and image differences.
   - OpenCV (`import cv2`, headless): edges, contours, and feature detection.
 - Do not use the system `python3` for images. It has none of these packages.
-- Do not use `.venv/` in the repository root. It is an old environment.
 - To add a package, run `direnv exec . uv add <package>`. It writes the package to `pyproject.toml`.
 
-- Create and modify files only within your assigned working directory. The exception is `.tmp/`.
-- Put all temporary files (scripts, test files, screenshots, browser profiles) in `.tmp/` in the repository root.
-  Do not use other folders on the computer. Create `.tmp/` if it is missing.
+- Create and modify files only within your assigned working directory. The exception is `/Users/andimeon/dev/projects/3d-cars-workspace/.ai/`.
+- Put all temporary files (scripts, test files, screenshots, browser profiles) in `/Users/andimeon/dev/projects/3d-cars-workspace/.ai/.tmp/`.
+  Do not use other folders on the computer. Create the folder if it is missing.
 - Delete your temporary files when you no longer need them. Do not delete files of other agents.
 - Choose the project structure and number of files yourself.
 ## Run another agent or model
@@ -64,12 +83,12 @@ To run another agent (for example a sub-agent with a different model), start it 
 Do not use `nohup` or a hidden background process. The user must see the agent work.
 
 1. List the models: `opencode models`. Example id: `opencode-go/deepseek-v4.1-flash`.
-2. Put the prompt in `.tmp/<name>-prompt.txt`. Write a wrapper `.tmp/<name>-run.sh` (`chmod +x`):
-   `cd <repo root>`, then `opencode run --auto --thinking -m <model> "$(cat .tmp/<name>-prompt.txt)"`,
+2. Put the prompt in `/Users/andimeon/dev/projects/3d-cars-workspace/.ai/.tmp/<name>-prompt.txt`. Write a wrapper `/Users/andimeon/dev/projects/3d-cars-workspace/.ai/.tmp/<name>-run.sh` (`chmod +x`):
+   `cd <repo root>`, then `opencode run --auto --thinking -m <model> "$(cat /Users/andimeon/dev/projects/3d-cars-workspace/.ai/.tmp/<name>-prompt.txt)"`,
    then `echo "FINISHED $(date +%s)"`. A file avoids quoting problems.
-3. Save the start time: `date +%s > .tmp/<name>-start`.
+3. Save the start time: `date +%s > /Users/andimeon/dev/projects/3d-cars-workspace/.ai/.tmp/<name>-start`.
 4. Start the tab:
-   `orca terminal create --worktree path:<repo root> --title "<name>" --command ".tmp/<name>-run.sh" --keep-open --focus --json`.
+   `orca terminal create --worktree path:<repo root> --title "<name>" --command "/Users/andimeon/dev/projects/3d-cars-workspace/.ai/.tmp/<name>-run.sh" --keep-open --focus --json`.
    Keep the `handle` from the answer.
 5. Start a background waiter with the shell tool (`background: true`) that returns at once and ends when
    `orca terminal read --terminal <handle>` shows `FINISHED`. For example:
@@ -77,7 +96,7 @@ Do not use `nohup` or a hidden background process. The user must see the agent w
    End the turn after starting it with a short note: model, tab title and start time. The user can talk to you
    while the agent works; the harness resumes you when the waiter exits. Do not sit in a foreground polling loop.
 6. When the waiter wakes you, read the tail of the terminal for the agent's summary, compare the `FINISHED`
-   epoch with `.tmp/<name>-start`, and check the result with `git status` and `git diff`.
+   epoch with `/Users/andimeon/dev/projects/3d-cars-workspace/.ai/.tmp/<name>-start`, and check the result with `git status` and `git diff`.
 
 Notes:
 - The agent itself runs only in the Orca tab, so the user sees it. The waiter is a separate background shell
