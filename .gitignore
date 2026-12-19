@@ -23,6 +23,9 @@ photos/
 # Temporary files of agents
 .tmp/
 
+# Local agent notes and tasks
+.ai/
+
 # Videos
 videos/
 
