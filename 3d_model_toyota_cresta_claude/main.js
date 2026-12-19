@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { gapRibbon } from './hood.js';
 import { createRearWrap } from './rearWrap.js';
 import { createContours } from './contours.js';
-import { CAR_PAINTS, createBodyPaint, createNightStudio, applyBodyPaint } from './paint.js';
+import { CAR_PAINTS, createBodyPaint, createNightStudio, createShowroomStudio, applyBodyPaint } from './paint.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
@@ -528,8 +528,12 @@ function blurBand(body, parts, join) {
 const canvas = document.getElementById('view');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+if (ITERATION >= 52) {
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = .95;
+}
 const scene = new THREE.Scene();
-scene.add(new THREE.HemisphereLight(0xffffff, ITERATION >= 7 ? 0xb8b4aa : 0x223044, 1.6));
+scene.add(new THREE.HemisphereLight(0xffffff, ITERATION >= 7 ? 0xb8b4aa : 0x223044, ITERATION >= 52 ? .5 : 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 2);
 sun.position.set(-3, 5, 4);
 scene.add(sun);
@@ -540,7 +544,7 @@ const paintUniforms = { uPearl: { value: 0 } };
 const paint = ITERATION >= 50
   ? createBodyPaint(paintUniforms)
   : new THREE.MeshPhysicalMaterial({ color: 0x2f9c8f, metalness: .35, roughness: .38, side: THREE.DoubleSide });
-const paintMaps = { night: null, green: null };
+const paintMaps = { night: null, green: null, studio: null };
 const askedPaint = new URLSearchParams(location.hash.slice(1)).get('paint');
 let paintKey = askedPaint && Object.hasOwn(CAR_PAINTS, askedPaint) ? askedPaint : 'night';
 function applyPaintLook(key) {
@@ -656,7 +660,7 @@ if (ITERATION >= 2) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
   scene.environmentIntensity = .7;
-  sun.intensity = 1.2;
+  sun.intensity = ITERATION >= 52 ? 1.3 : 1.2;
   if (ITERATION >= 18 && ITERATION < 50) {
     // Deep bottle-green mica under a glossy clear coat: near-black pine green in shadow, emerald
     // jade where the light falls. Targets: shadow #0A1410, middle #132B21, glint #285642.
@@ -689,7 +693,8 @@ if (ITERATION >= 2) {
     scene.traverse(o => { if (o.material?.userData?.lacquer) o.material.envMap = paintMaps.green; });
   }
   if (ITERATION >= 50) {
-    paintMaps.night = createNightStudio(pmrem);
+    if (ITERATION >= 52) paintMaps.studio = createShowroomStudio(pmrem);
+    else paintMaps.night = createNightStudio(pmrem);
     applyPaintLook(paintKey);
   }
 }

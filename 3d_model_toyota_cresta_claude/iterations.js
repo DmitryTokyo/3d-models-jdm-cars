@@ -52,6 +52,7 @@ const ITERATIONS = [
   { title: 'швы дверей по контурам бокового фото', model: 'DeepSeek V4.1 Flash' },
   { title: 'белая ночь и выбор цвета', model: 'DeepSeek V4.1 Flash' },
   { title: 'белая ночь ближе к фото', model: 'DeepSeek V4.1 Flash' },
+  { title: 'жемчужная краска играет бликами', model: 'DeepSeek V4.1 Flash' },
 ];
 
 // Runs before main.js (a module runs after the page is parsed), so main.js reads the
