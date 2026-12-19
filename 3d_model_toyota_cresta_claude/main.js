@@ -514,7 +514,10 @@ function blurBand(body, parts, join) {
     const sum = new THREE.Vector3();
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
       for (const o of grid.get(`${cell(it.p.x) + dx},${cell(it.p.y) + dy},${cell(it.p.z) + dz}`) ?? []) {
-        const w = Math.exp(-it.p.distanceToSquared(o.p) / (2 * SIGMA * SIGMA));
+        let w = Math.exp(-it.p.distanceToSquared(o.p) / (2 * SIGMA * SIGMA));
+        // Iteration 53: the side and the top of the wing meet at a sharp shoulder. Mixing their
+        // normals tipped the shoulder up near the join and back further on, a dent over the lamp.
+        if (ITERATION >= 53) w *= THREE.MathUtils.smoothstep(it.n.dot(o.n), .85, .97);
         sum.addScaledVector(o.n, w);
       }
     }
