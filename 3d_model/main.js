@@ -737,7 +737,7 @@ function addRearUnderside(floorMat) {
   const axleX = toX(WHEELS[1]), hubY = toY(WHEEL_Y);
   // Boot floor just above the bumper bottom, and the step down to the tray in front of it.
   part(new THREE.PlaneGeometry(1.3, 1.3).rotateX(Math.PI / 2), floorMat, 1.67, .37, 0);
-  part(new THREE.PlaneGeometry(.15, 1.3).rotateY(Math.PI / 2), floorMat, 1.02, .295, 0);
+  part(new THREE.PlaneGeometry(1.3, .15).rotateY(Math.PI / 2), floorMat, 1.02, .295, 0);
   // Fuel tank in front of the axle and the spare wheel well behind it.
   part(new THREE.BoxGeometry(.42, .14, 1.1), rusty, .8, .29, 0);
   part(new THREE.CylinderGeometry(.34, .32, .1, 32), rusty, 1.86, .32, .08);
