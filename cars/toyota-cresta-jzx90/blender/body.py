@@ -1,0 +1,315 @@
+"""Build the body shell of the Toyota Cresta JZX90 in Blender.
+
+Run from the repository root:
+    blender -b --factory-startup -P cars/toyota-cresta-jzx90/blender/body.py
+
+The script writes build/body.glb and build/body.blend next to this file.
+
+Coordinates follow the Three.js model: x along the car (the nose is at -x),
+y up, z across. Units are meters. Blender is z-up, so a point (x, y, z) of the
+model is stored as (x, -z, y); the glTF export turns it back into (x, y, z).
+"""
+import math
+import os
+
+import bpy
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BUILD = os.path.join(HERE, "build")
+
+# Outlines in pixels of the side photo side/cresta-9-side.png (the car faces left).
+# The same numbers are in ../threejs/main.js.
+SIDE = {"cx": 503, "ground": 484, "scale": 199}
+TOP = [[30, 372], [34, 365], [41, 361], [43, 343], [53, 335], [90, 324], [150, 311], [220, 301], [300, 292],
+       [318, 287], [350, 268], [390, 242], [420, 228], [445, 220], [500, 214], [560, 211], [620, 212], [670, 216],
+       [697, 221], [720, 233], [760, 251], [800, 265], [825, 273], [880, 276], [940, 281], [955, 285], [963, 305],
+       [966, 345], [975, 354], [976, 385]]
+BOTTOM = [[30, 415], [40, 441], [115, 446], [265, 444], [682, 445], [838, 435], [900, 424], [945, 418],
+          [966, 412], [976, 385]]
+WHEELS = [187, 757]
+WHEEL_Y, ARCH_R = 423, 75
+# Height, half width and slope of the flank (front and rear photos).
+FLANK = [[0, .80, .20], [.2, .84, .20], [.45, .875, .035], [.65, .87, -.085], [.78, .853, -.17],
+         [.82, .842, -.36], [.9, .81, -.49], [1, .75, -.58], [1.15, .67, -.54], [1.28, .60, -.59],
+         [1.4, .52, -.67]]
+FRONT_PX, REAR_PX = 30, 976
+CABIN_FROM, CABIN_TO = 350, 825
+SUBDIV = 3          # subdivision level of the exported shell
+FIT_STEPS = 8       # passes that move the cage until the smooth surface meets the outline
+
+
+def to_x(px):
+    return (px - SIDE["cx"]) / SIDE["scale"]
+
+
+def to_y(py):
+    return (SIDE["ground"] - py) / SIDE["scale"]
+
+
+def lerp(table, v):
+    if v <= table[0][0]:
+        return table[0][1]
+    for (a, va), (b, vb) in zip(table, table[1:]):
+        if v <= b:
+            return va + (vb - va) * (v - a) / ((b - a) or 1)
+    return table[-1][1]
+
+
+def smoothstep(v, a, b):
+    t = min(1, max(0, (v - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+
+
+def clamped_spline(points):
+    """Cubic spline through the points, with the slopes of the end segments kept."""
+    x = [p[0] for p in points]
+    y = [p[1] for p in points]
+    n = len(points)
+    h = [x[i + 1] - x[i] for i in range(n - 1)]
+    s0 = (y[1] - y[0]) / h[0]
+    s1 = (y[-1] - y[-2]) / h[-1]
+    a, b, c, d = [], [], [], []
+    for i in range(n):
+        hl = h[i - 1] if i else 0
+        hr = h[i] if i < n - 1 else 0
+        sl = (y[i] - y[i - 1]) / hl if i else s0
+        sr = (y[i + 1] - y[i]) / hr if i < n - 1 else s1
+        a.append(hl)
+        b.append(2 * (hl + hr))
+        c.append(hr)
+        d.append(6 * (sr - sl))
+    for i in range(1, n):
+        k = a[i] / b[i - 1]
+        b[i] -= k * c[i - 1]
+        d[i] -= k * d[i - 1]
+    m = [0.0] * n
+    m[-1] = d[-1] / b[-1]
+    for i in range(n - 2, -1, -1):
+        m[i] = (d[i] - c[i] * m[i + 1]) / b[i]
+
+    def at(px):
+        i = 0
+        while i < n - 2 and px > x[i + 1]:
+            i += 1
+        t, u, hi = px - x[i], x[i + 1] - px, h[i]
+        return ((m[i] * u ** 3 + m[i + 1] * t ** 3) / (6 * hi)
+                + (y[i] / hi - m[i] * hi / 6) * u + (y[i + 1] / hi - m[i + 1] * hi / 6) * t)
+    return at
+
+
+CABIN = clamped_spline([p for p in TOP if CABIN_FROM <= p[0] <= CABIN_TO])
+
+
+def bonnet_blur(px, sigma=22):
+    total = weight = 0.0
+    for d in range(-3 * sigma, 3 * sigma + 1):
+        w = math.exp(-d * d / (2 * sigma * sigma))
+        total += lerp(TOP, px + d) * w
+        weight += w
+    return total / weight
+
+
+def top_at(px):
+    """Height of the body top at one station, in meters."""
+    if 680 <= px <= CABIN_TO:
+        t = (px - 700) / 125
+        screen = 223 + 56 * t - 6 * t * t
+        k = smoothstep(px, 680, 715)
+        return to_y(CABIN(px) + (screen - CABIN(px)) * k)
+    if CABIN_FROM <= px <= CABIN_TO:
+        return to_y(CABIN(px))
+    raw = lerp(TOP, px)
+    k = min(1, max(0, (340 - px) / 40))
+    return to_y(raw + (bonnet_blur(px) - raw) * k)
+
+
+def bottom_at(px):
+    """Height of the sill line, without the wheel arches (a boolean cuts them later)."""
+    return to_y(lerp(BOTTOM, px))
+
+
+def flank_width(y):
+    i = 1
+    while i < len(FLANK) - 1 and y > FLANK[i][0]:
+        i += 1
+    a, w0, m0 = FLANK[i - 1]
+    b, w1, m1 = FLANK[i]
+    t = (y - a) / (b - a)
+    return w0 + (w1 - w0) * t * t * (3 - 2 * t) + (b - a) * t * (1 - t) * (m0 * (1 - t) - m1 * t)
+
+
+def half_width(px, y):
+    """The body narrows towards both ends when seen from above."""
+    end = min(1, min(px - FRONT_PX, REAR_PX - px) / 130)
+    return flank_width(y) * (.86 + .14 * math.sin(end * math.pi / 2))
+
+
+def stations():
+    """Positions along the car in side-photo pixels, denser at the nose and the tail."""
+    out = []
+    n = 64
+    for i in range(n + 1):
+        t = i / n
+        s = t - math.sin(2 * math.pi * t) * .09        # a little denser at both ends
+        out.append(FRONT_PX + (REAR_PX - FRONT_PX) * s)
+    return out
+
+
+SIDE_ROWS, UPPER_ROWS, CROWN_ROWS = 10, 4, 5
+
+
+def ring(px):
+    """Half of one cross-section, from the bottom centre around the side to the top centre.
+
+    Each point is (y, z). z is 0 at the centre line and grows outwards.
+    """
+    top = top_at(px)
+    bottom = min(bottom_at(px), top - .05)
+    flatten = smoothstep(px, 895, 958)
+    crown = min(.045 - .036 * flatten, (top - bottom) / 3)
+    edge = top - crown
+    belt = min(.96, edge - .03)
+    base = min(bottom, belt - .05)
+    pts = [(bottom, 0.0), (bottom, half_width(px, bottom) * .5)]
+    for r in range(SIDE_ROWS + 1):
+        y = base + (belt - base) * r / SIDE_ROWS
+        pts.append((y, half_width(px, y)))
+    for r in range(1, UPPER_ROWS + 1):
+        y = belt + (edge - belt) * r / UPPER_ROWS
+        pts.append((y, half_width(px, y)))
+    w_top = half_width(px, edge)
+    for a in range(1, CROWN_ROWS + 1):
+        t = 1 - a / CROWN_ROWS
+        pts.append((edge + crown * math.sqrt(1 - t * t), w_top * t))
+    return pts
+
+
+def blender_co(x, y, z):
+    return (x, -z, y)
+
+
+def build_cage():
+    """Return the cage mesh object and the target position of every fitted vertex."""
+    columns = stations()
+    rings = [[(to_x(px), y, z) for y, z in ring(px)] for px in columns]
+    per_ring = len(rings[0])
+    verts, targets = [], []
+    for r in rings:
+        for x, y, z in r:
+            verts.append(blender_co(x, y, z))
+            targets.append(verts[-1])
+    # Caps: one inner ring at each end closes the tube with a rounded edge.
+    caps = []
+    for end, step in ((rings[0], -1), (rings[-1], 1)):
+        mid_y = sum(p[1] for p in end) / len(end)
+        start = len(verts)
+        for x, y, z in end:
+            verts.append(blender_co(x + step * .012, mid_y + (y - mid_y) * .55, z * .55))
+        caps.append(start)
+    faces = []
+    for i in range(len(rings) - 1):
+        a, b = i * per_ring, (i + 1) * per_ring
+        for j in range(per_ring - 1):
+            faces.append((a + j, a + j + 1, b + j + 1, b + j))
+    for cap, ring_start, flip in ((caps[0], 0, True), (caps[1], (len(rings) - 1) * per_ring, False)):
+        for j in range(per_ring - 1):
+            f = (ring_start + j, ring_start + j + 1, cap + j + 1, cap + j)
+            faces.append(f if flip else f[::-1])
+        inner = list(range(cap, cap + per_ring))
+        faces.append(tuple(inner[::-1]) if flip else tuple(inner))
+    mesh = bpy.data.meshes.new("body_cage")
+    mesh.from_pydata(verts, [], faces)
+    mesh.update()
+    obj = bpy.data.objects.new("body", mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj, targets, caps, per_ring
+
+
+def fit_cage(obj, targets, caps, per_ring):
+    """Move the cage so the limit surface passes through the outline points."""
+    mesh = obj.data
+    fitted = len(targets)
+    last = fitted - per_ring
+    for _ in range(FIT_STEPS):
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        evaluated = obj.evaluated_get(depsgraph).to_mesh()
+        error = 0.0
+        deltas = []
+        for i in range(fitted):
+            got = evaluated.vertices[i].co
+            want = targets[i]
+            d = (want[0] - got[0], want[1] - got[1], want[2] - got[2])
+            deltas.append(d)
+            error = max(error, math.sqrt(d[0] ** 2 + d[1] ** 2 + d[2] ** 2))
+        obj.evaluated_get(depsgraph).to_mesh_clear()
+        for i, d in enumerate(deltas):
+            co = mesh.vertices[i].co
+            co.x += d[0]
+            co.y = 0.0 if abs(targets[i][1]) < 1e-9 else co.y + d[1]
+            co.z += d[2]
+        for cap, ring_start in ((caps[0], 0), (caps[1], last)):
+            for j in range(per_ring):
+                d = deltas[ring_start + j]
+                co = mesh.vertices[cap + j].co
+                co.x += d[0]
+                co.y = 0.0 if abs(co.y) < 1e-9 else co.y + d[1]
+                co.z += d[2]
+        mesh.update()
+        print(f"fit: largest error {error * 1000:.1f} mm")
+
+
+def cut_wheel_arches(obj):
+    for px in WHEELS:
+        bpy.ops.mesh.primitive_cylinder_add(vertices=96, radius=ARCH_R / SIDE["scale"], depth=3,
+                                            location=(to_x(px), 0, to_y(WHEEL_Y)),
+                                            rotation=(math.pi / 2, 0, 0))
+        cutter = bpy.context.object
+        cutter.name = f"arch_cutter_{px}"
+        boolean = obj.modifiers.new(f"arch_{px}", "BOOLEAN")
+        boolean.operation = "DIFFERENCE"
+        boolean.solver = "EXACT"
+        boolean.object = cutter
+        cutter.hide_set(True)
+        cutter.hide_render = True
+
+
+def main():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    obj, targets, caps, per_ring = build_cage()
+    mirror = obj.modifiers.new("mirror", "MIRROR")
+    mirror.use_axis = (False, True, False)
+    mirror.use_clip = True
+    mirror.use_mirror_merge = True
+    subsurf = obj.modifiers.new("subdivision", "SUBSURF")
+    subsurf.levels = SUBDIV
+    subsurf.render_levels = SUBDIV
+    fit_cage(obj, targets, caps, per_ring)
+    # A copy of the fitted cage, mirrored but not subdivided: the viewer draws it as a wire.
+    cage = obj.copy()
+    cage.data = obj.data.copy()
+    cage.name = "cage"
+    cage.modifiers.remove(cage.modifiers["subdivision"])
+    bpy.context.scene.collection.objects.link(cage)
+    cut_wheel_arches(obj)
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    bpy.ops.object.shade_smooth_by_angle(angle=math.radians(35))
+
+    paint = bpy.data.materials.new("paint")
+    paint.diffuse_color = (.86, .87, .88, 1)
+    shader = paint.node_tree.nodes.get("Principled BSDF")
+    shader.inputs["Base Color"].default_value = (.86, .87, .88, 1)
+    shader.inputs["Roughness"].default_value = .25
+    obj.data.materials.append(paint)
+
+    os.makedirs(BUILD, exist_ok=True)
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(BUILD, "body.blend"))
+    bpy.ops.object.select_all(action="DESELECT")
+    obj.select_set(True)
+    cage.select_set(True)
+    bpy.ops.export_scene.gltf(filepath=os.path.join(BUILD, "body.glb"), export_format="GLB",
+                              use_selection=True, export_apply=True)
+    print("wrote", os.path.join(BUILD, "body.glb"))
+
+
+main()

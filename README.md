@@ -2,7 +2,8 @@
 
 3D-модели машин в браузере на Three.js.
 
-- Toyota Cresta JZX90: `cars/toyota-cresta-jzx90/threejs/`.
+- Toyota Cresta JZX90 на Three.js: `cars/toyota-cresta-jzx90/threejs/`.
+- Кузов Toyota Cresta JZX90 из Blender: `cars/toyota-cresta-jzx90/blender/`.
 - История проекта и решений: [docs/history.md](docs/history.md).
 
 ## Как открыть модель
@@ -20,6 +21,22 @@
    ```
 
 3. Открой в браузере http://127.0.0.1:8765/cars/toyota-cresta-jzx90/threejs/.
+
+## Как собрать кузов в Blender
+
+Кузов строит скрипт `cars/toyota-cresta-jzx90/blender/body.py`.
+Готовые файлы не хранятся в git, поэтому сначала собери их.
+
+1. Запусти скрипт в корне репозитория:
+
+   ```sh
+   blender -b --factory-startup -P cars/toyota-cresta-jzx90/blender/body.py
+   ```
+
+   Скрипт пишет `build/body.glb` для браузера и `build/body.blend` для Blender.
+2. Открой в браузере http://127.0.0.1:8765/cars/toyota-cresta-jzx90/blender/.
+
+Флажок «сетка Blender» показывает исходную сетку до сглаживания.
 
 ## Фото для сравнения
 

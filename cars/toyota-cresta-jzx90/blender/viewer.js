@@ -1,0 +1,153 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+// Photo calibration from ../threejs/main.js: the pixel of the car centre, the ground line and
+// pixels per meter. The front and rear photos have a separate vertical scale.
+const PHOTOS = '../../../assets/toyota-cresta-jzx90/photos/';
+const VIEWS = {
+  side:  { file: 'side/cresta-9-side.png', cx: 503, ground: 484, scale: 199, from: [0, 0, 10] },
+  front: { file: 'front/cresta-6.png', cx: 500, ground: 594, scale: 446, scaleY: 397, from: [-10, 0, 0] },
+  rear:  { file: 'rear/cresta-7.png', cx: 495, ground: 604, scale: 432, scaleY: 398, from: [10, 0, 0] },
+};
+// Wheels from the side photo: hub pixels 187 and 757 at py 423, tyre radius 67.3 px, 205 mm wide.
+const toX = px => (px - 503) / 199, toY = py => (484 - py) / 199;
+const WHEELS = [187, 757].map(toX), HUB_Y = toY(423), TIRE_R = 67.3 / 199, TIRE_W = .205, TIRE_Z = .855 - .11;
+
+const canvas = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = .85;
+const scene = new THREE.Scene();
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture;
+const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+sun.position.set(-3, 6, 4);
+scene.add(sun, new THREE.HemisphereLight(0xffffff, 0x8a8478, .5));
+
+// Glossy pale paint: the reflections show every dent of the surface.
+const paint = new THREE.MeshPhysicalMaterial({ color: 0x7d838b, roughness: .3, metalness: .2, clearcoat: 1,
+  clearcoatRoughness: .05, side: THREE.DoubleSide });
+const wireMat = new THREE.MeshBasicMaterial({ color: 0x1f6fd1, wireframe: true });
+const rubber = new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: .85 });
+const rim = new THREE.MeshStandardMaterial({ color: 0x9a9ea3, roughness: .35, metalness: .8 });
+
+const car = new THREE.Group();
+scene.add(car);
+for (const x of WHEELS) for (const side of [1, -1]) {
+  const tire = new THREE.Mesh(new THREE.CylinderGeometry(TIRE_R, TIRE_R, TIRE_W, 48), rubber);
+  const face = new THREE.Mesh(new THREE.CylinderGeometry(TIRE_R * .68, TIRE_R * .68, TIRE_W + .004, 32), rim);
+  for (const m of [tire, face]) {
+    m.rotation.x = Math.PI / 2;
+    m.position.set(x, HUB_Y, side * TIRE_Z);
+    car.add(m);
+  }
+}
+const floor = new THREE.Mesh(new THREE.CircleGeometry(6, 64), new THREE.MeshStandardMaterial({ color: 0xcfccc5, roughness: .9 }));
+floor.rotation.x = -Math.PI / 2;
+scene.add(floor);
+
+let body = null, wire = null;
+new GLTFLoader().load(`build/body.glb?v=${Date.now()}`, gltf => {
+  gltf.scene.traverse(m => {
+    if (!m.isMesh) return;
+    if (m.name.startsWith('cage')) {
+      wire = m;
+      m.material = wireMat;
+      m.visible = document.getElementById('wire').checked;
+    } else {
+      body = m;
+      m.material = paint;
+    }
+  });
+  car.add(gltf.scene);
+  document.getElementById('status').remove();
+  applyOpacity();
+  draw();
+}, undefined, error => {
+  console.error(error);
+  document.getElementById('status').textContent =
+    'Нет файла build/body.glb. Запусти: blender -b --factory-startup -P cars/toyota-cresta-jzx90/blender/body.py';
+});
+
+const perspective = new THREE.PerspectiveCamera(32, 1000 / 668, .1, 100);
+perspective.position.set(-4.6, 1.8, 5.2);
+const controls = new OrbitControls(perspective, canvas);
+controls.target.set(-.1, .55, 0);
+controls.enableDamping = true;
+controls.update();
+const flat = new THREE.OrthographicCamera();
+
+const photo = document.getElementById('photo');
+const compare = document.getElementById('compare');
+const opacity = document.getElementById('opacity');
+let view = new URLSearchParams(location.search).get('view') || 'free';
+
+function applyOpacity() {
+  const over = !photo.hidden;
+  for (const m of [paint, rubber, rim, wireMat]) {
+    m.transparent = over;
+    m.opacity = over ? opacity.value / 100 : 1;
+    m.depthWrite = !over;
+  }
+  floor.visible = !VIEWS[view];
+}
+
+function show(name) {
+  view = name in VIEWS ? name : 'free';
+  const v = VIEWS[view];
+  if (v) {
+    flat.left = -v.cx / v.scale;
+    flat.right = (1000 - v.cx) / v.scale;
+    flat.top = v.ground / (v.scaleY ?? v.scale);
+    flat.bottom = (v.ground - 668) / (v.scaleY ?? v.scale);
+    flat.near = .1;
+    flat.far = 30;
+    flat.position.set(...v.from);
+    flat.lookAt(0, 0, 0);
+    flat.updateProjectionMatrix();
+    photo.src = PHOTOS + v.file;
+  }
+  photo.hidden = !v || !compare.checked;
+  document.getElementById('compare-bar').hidden = !v;
+  controls.enabled = !v;
+  for (const b of document.querySelectorAll('button[data-view]')) b.classList.toggle('active', b.dataset.view === view);
+  const url = new URL(location.href);
+  url.searchParams.set('view', view);
+  history.replaceState(null, '', url);
+  applyOpacity();
+  draw();
+}
+
+for (const b of document.querySelectorAll('button[data-view]')) b.addEventListener('click', () => show(b.dataset.view));
+compare.addEventListener('change', () => show(view));
+opacity.addEventListener('input', () => {
+  document.getElementById('opacity-out').textContent = `${opacity.value}%`;
+  applyOpacity();
+  draw();
+});
+document.getElementById('wire').addEventListener('change', e => {
+  if (wire) wire.visible = e.target.checked;
+  draw();
+});
+
+function resize() {
+  const { clientWidth: w, clientHeight: h } = canvas;
+  renderer.setSize(w, h, false);
+  perspective.aspect = w / h;
+  perspective.updateProjectionMatrix();
+}
+let frame = 0;
+function draw() {
+  if (frame) return;
+  frame = requestAnimationFrame(() => {
+    frame = 0;
+    resize();
+    if (!VIEWS[view] && controls.update()) draw();
+    renderer.render(scene, VIEWS[view] ? flat : perspective);
+  });
+}
+controls.addEventListener('change', draw);
+addEventListener('resize', draw);
+show(view);

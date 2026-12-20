@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cresta JZX90 — кузов из Blender</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+  { "imports": { "three": "../../../node_modules/three/build/three.module.js", "three/addons/": "../../../node_modules/three/examples/jsm/" } }
+</script>
+</head>
+<body>
+  <header>
+    <strong>Кузов из Blender</strong>
+    <span>Toyota Cresta JZX90 · скрипт <code>blender/body.py</code></span>
+    <a href="../threejs/">модель на Three.js →</a>
+  </header>
+  <div id="stage">
+    <img id="photo" alt="" hidden>
+    <canvas id="view"></canvas>
+    <p id="status">Загружаю кузов…</p>
+    <div id="compare-bar" hidden>
+      <label><input type="checkbox" id="compare" checked> фото под моделью</label>
+      <label>модель <input type="range" id="opacity" min="0" max="100" value="55"><output id="opacity-out">55%</output></label>
+    </div>
+  </div>
+  <nav>
+    <button data-view="free">3D</button>
+    <button data-view="side">Бок</button>
+    <button data-view="front">Перед</button>
+    <button data-view="rear">Зад</button>
+    <label title="Исходная сетка Blender до сглаживания"><input type="checkbox" id="wire"> сетка Blender</label>
+  </nav>
+  <script type="module" src="viewer.js"></script>
+</body>
+</html>
