@@ -37,9 +37,19 @@ FLANK = [[0, .80, .20], [.2, .84, .20], [.45, .875, .035], [.65, .87, -.085], [.
          [.82, .842, -.36], [.9, .81, -.49], [1, .75, -.58], [1.15, .67, -.54], [1.28, .60, -.59],
          [1.4, .52, -.67]]
 FRONT_PX, REAR_PX = 30, 976
+# The ends are rounded in plan from NOSE_BACK and TAIL_BACK. The tube of sections stops at
+# NOSE_LAST and TAIL_LAST; a grid of faces (end_cap) closes the front and rear faces beyond them.
+NOSE_BACK, NOSE_LAST, NOSE_POWER = 120, 36, 2.6
+TAIL_BACK, TAIL_LAST, TAIL_POWER = 880, 955, 3.0
+END_STEP = .002     # height step of the outline tables, in meters
+REAR_BLUR = .03     # blur of the rear face profile, in meters
+PLAN_BLUR = .05     # blur of the plan outline across heights, in meters
+# Below these heights (nose, tail) the plan keeps one shape: the bumper lip recedes in the side
+# outline, but a plan that changes with height there folds the lower corner.
+PLAN_LOW = (.30, .42)
 CABIN_FROM, CABIN_TO = 350, 825
 SUBDIV = 3          # subdivision level of the exported shell
-FIT_STEPS = 8       # passes that move the cage until the smooth surface meets the outline
+FIT_STEPS = 12      # passes that move the cage until the smooth surface meets the outline
 
 
 def to_x(px):
@@ -142,10 +152,62 @@ def flank_width(y):
     return w0 + (w1 - w0) * t * t * (3 - 2 * t) + (b - a) * t * (1 - t) * (m0 * (1 - t) - m1 * t)
 
 
+def outline_ends():
+    """Front-most and rear-most column of the side outline at each height, in a table by height."""
+    spans = {}
+
+    def first(columns, y):
+        for px in columns:
+            if px not in spans:
+                spans[px] = section(px)[:2]
+            top, bottom = spans[px]
+            if bottom <= y <= top:
+                return px
+        return columns[-1]
+    front_cols = [FRONT_PX + i / 4 for i in range((NOSE_BACK - FRONT_PX) * 4 + 1)]
+    rear_cols = [REAR_PX - i / 4 for i in range((REAR_PX - TAIL_BACK) * 4 + 1)]
+    heights = [i * END_STEP for i in range(int(1.5 / END_STEP) + 1)]
+    return [first(front_cols, y) for y in heights], [first(rear_cols, y) for y in heights]
+
+
+def table_at(table, y):
+    t = min(len(table) - 1.001, max(0, y / END_STEP))
+    i = int(t)
+    return table[i] + (table[i + 1] - table[i]) * (t - i)
+
+
+def blurred(table, limit, sigma=PLAN_BLUR):
+    """The table pulled inside the last station and blurred, so the plan outline has no kinks."""
+    n = round(3 * sigma / END_STEP)
+    out = []
+    for i in range(len(table)):
+        total = weight = 0.0
+        for d in range(-n, n + 1):
+            w = math.exp(-(d * END_STEP) ** 2 / (2 * sigma * sigma))
+            total += limit(table[min(len(table) - 1, max(0, i + d))]) * w
+            weight += w
+        out.append(total / weight)
+    return out
+
+
+def plan_share(px, y):
+    """Share of the flank width at one station and height: the ends are rounded in plan.
+
+    Seen from above, each end is a superellipse that leaves the flank at NOSE_BACK (TAIL_BACK)
+    and meets the centre line at the plan outline of that height.
+    """
+    if px < NOSE_BACK:
+        back, tip, power = NOSE_BACK, table_at(NOSE_PLAN, max(y, PLAN_LOW[0])), NOSE_POWER
+    elif px > TAIL_BACK:
+        back, tip, power = TAIL_BACK, table_at(TAIL_PLAN, max(y, PLAN_LOW[1])), TAIL_POWER
+    else:
+        return 1.0
+    u = min(1, max(0, (px - back) / (tip - back)))
+    return (1 - u ** power) ** (1 / power)
+
+
 def half_width(px, y):
-    """The body narrows towards both ends when seen from above."""
-    end = min(1, min(px - FRONT_PX, REAR_PX - px) / 130)
-    return flank_width(y) * (.86 + .14 * math.sin(end * math.pi / 2))
+    return flank_width(y) * plan_share(px, y)
 
 
 def stations():
@@ -155,7 +217,7 @@ def stations():
     for i in range(n + 1):
         t = i / n
         s = t - math.sin(2 * math.pi * t) * .09        # a little denser at both ends
-        out.append(FRONT_PX + (REAR_PX - FRONT_PX) * s)
+        out.append(NOSE_LAST + (TAIL_LAST - NOSE_LAST) * s)
     return out
 
 
@@ -166,9 +228,17 @@ def section(px):
     """Top, bottom, crown height and top corner height of one cross-section."""
     top = top_at(px)
     bottom = min(bottom_at(px), top - .05)
-    flatten = smoothstep(px, 895, 958)
+    # Flat crown at both end faces: the grid of the face starts below the crown of the last ring.
+    flatten = max(smoothstep(px, 895, 958), 1 - smoothstep(px, NOSE_LAST, NOSE_LAST + 80))
     crown = min(.045 - .036 * flatten, (top - bottom) / 3)
     return top, bottom, crown, top - crown
+
+
+FRONT_END, REAR_END = outline_ends()
+NOSE_PLAN = blurred(FRONT_END, lambda px: min(px, NOSE_LAST - 1))
+TAIL_PLAN = blurred(REAR_END, lambda px: max(px, TAIL_LAST + 1))
+# The rear face has a ledge under the lamps that falls between the grid rows; blur it.
+REAR_FACE = blurred(REAR_END, lambda px: px, sigma=REAR_BLUR)
 
 
 def crown_y(px, z):
@@ -186,7 +256,8 @@ def ring(px):
     top, bottom, crown, edge = section(px)
     belt = min(.96, edge - .03)
     base = min(bottom, belt - .05)
-    pts = [(bottom, 0.0), (bottom, half_width(px, bottom) * .5)]
+    # The floor has as many points as the crown, so a regular grid can close each end (end_cap).
+    pts = [(bottom, half_width(px, bottom) * .5 * c / (CROWN_ROWS - 1)) for c in range(CROWN_ROWS)]
     for r in range(SIDE_ROWS + 1):
         y = base + (belt - base) * r / SIDE_ROWS
         pts.append((y, half_width(px, y)))
@@ -204,57 +275,90 @@ def blender_co(x, y, z):
     return (x, -z, y)
 
 
+def end_cap(px, front):
+    """Grid that closes one end of the tube: the front face or the rear face.
+
+    The last ring of the tube is the border of the grid. Column c runs from the centre line (0)
+    to the corner (CROWN_ROWS); row r follows the flank rows of the ring from the floor to the
+    top edge. The bottom row is the floor of the ring, the top row is its crown. Inside, each
+    point lies on the plan superellipse of its height, and the centre column follows the side
+    outline. Returns a function (c, r) -> (x, y, z) for the inner points.
+    """
+    back, plan, outline, power = ((NOSE_BACK, NOSE_PLAN, FRONT_END, NOSE_POWER) if front
+                                  else (TAIL_BACK, TAIL_PLAN, REAR_FACE, TAIL_POWER))
+    pts = ring(px)
+    cols = CROWN_ROWS
+
+    def point(c, r):
+        y, z_edge = pts[cols + r]
+        k_edge = plan_share(px, y)
+        k = k_edge * c / cols
+        tip = table_at(plan, max(y, PLAN_LOW[0 if front else 1]))      # as in plan_share
+        u = (1 - k ** power) ** (1 / power)
+        col = back + (tip - back) * u
+        # The plan is pulled inside the last ring; the centre line goes out to the outline.
+        col += (table_at(outline, y) - tip) * (1 - c / cols) ** 2
+        return to_x(col), y, z_edge * c / cols
+    return point
+
+
 def build_cage():
-    """Return the cage mesh object and the target position of every fitted vertex."""
+    """Return the cage mesh object and the target position of every vertex."""
     columns = stations()
     rings = [[(to_x(px), y, z) for y, z in ring(px)] for px in columns]
     per_ring = len(rings[0])
-    verts, targets = [], []
-    for r in rings:
-        for x, y, z in r:
-            verts.append(blender_co(x, y, z))
-            targets.append(verts[-1])
-    # Caps: one inner ring at each end closes the tube with a rounded edge.
-    caps = []
-    for end, step in ((rings[0], -1), (rings[-1], 1)):
-        mid_y = sum(p[1] for p in end) / len(end)
-        start = len(verts)
-        for x, y, z in end:
-            verts.append(blender_co(x + step * .012, mid_y + (y - mid_y) * .55, z * .55))
-        caps.append(start)
+    rows = per_ring - 2 * CROWN_ROWS - 1          # flank segments: the grid rows of a cap
+    verts = [blender_co(*p) for r in rings for p in r]
     faces = []
     for i in range(len(rings) - 1):
         a, b = i * per_ring, (i + 1) * per_ring
         for j in range(per_ring - 1):
-            faces.append((a + j, a + j + 1, b + j + 1, b + j))
-    for cap, ring_start, flip in ((caps[0], 0, True), (caps[1], (len(rings) - 1) * per_ring, False)):
-        for j in range(per_ring - 1):
-            f = (ring_start + j, ring_start + j + 1, cap + j + 1, cap + j)
-            faces.append(f if flip else f[::-1])
-        inner = list(range(cap, cap + per_ring))
-        faces.append(tuple(inner[::-1]) if flip else tuple(inner))
-    faces = [f[::-1] for f in faces]          # outward normals
+            faces.append((b + j, b + j + 1, a + j + 1, a + j))
+    cols = CROWN_ROWS
+    # Points that only shape the surface and are not fitted: the floor off the centre line, and
+    # the inner points of the end faces off the centre line.
+    # Near the end faces the lower corner (j = CROWN_ROWS) is free too: fitted, it zigzags.
+    free = {i * per_ring + j for i, px in enumerate(columns)
+            for j in range(1, CROWN_ROWS + (px < NOSE_LAST + 30 or px > TAIL_LAST - 25))}
+    for px, start, front in ((columns[0], 0, True), (columns[-1], (len(rings) - 1) * per_ring, False)):
+        point = end_cap(px, front)
+        grid = {}
+        for c in range(cols + 1):
+            grid[c, 0] = start + c
+            grid[c, rows] = start + per_ring - 1 - c
+        for r in range(rows + 1):
+            grid[cols, r] = start + cols + r
+        for r in range(1, rows):
+            for c in range(cols):
+                grid[c, r] = len(verts)
+                verts.append(blender_co(*point(c, r)))
+                if c:
+                    free.add(grid[c, r])
+        for r in range(rows):
+            for c in range(cols):
+                f = (grid[c, r], grid[c + 1, r], grid[c + 1, r + 1], grid[c, r + 1])
+                faces.append(f if front else f[::-1])
     mesh = bpy.data.meshes.new("body_cage")
     mesh.from_pydata(verts, [], faces)
     mesh.update()
     obj = bpy.data.objects.new("body", mesh)
     bpy.context.scene.collection.objects.link(obj)
-    return obj, targets, caps, per_ring
+    return obj, [None if i in free else v for i, v in enumerate(verts)]
 
 
-def fit_cage(obj, targets, caps, per_ring):
-    """Move the cage so the limit surface passes through the outline points."""
+def fit_cage(obj, targets):
+    """Move the cage so the limit surface passes through the target points."""
     mesh = obj.data
-    fitted = len(targets)
-    last = fitted - per_ring
     for _ in range(FIT_STEPS):
         depsgraph = bpy.context.evaluated_depsgraph_get()
         evaluated = obj.evaluated_get(depsgraph).to_mesh()
         error = 0.0
         deltas = []
-        for i in range(fitted):
+        for i, want in enumerate(targets):
+            if want is None:
+                deltas.append((0, 0, 0))
+                continue
             got = evaluated.vertices[i].co
-            want = targets[i]
             d = (want[0] - got[0], want[1] - got[1], want[2] - got[2])
             deltas.append(d)
             error = max(error, math.sqrt(d[0] ** 2 + d[1] ** 2 + d[2] ** 2))
@@ -262,15 +366,8 @@ def fit_cage(obj, targets, caps, per_ring):
         for i, d in enumerate(deltas):
             co = mesh.vertices[i].co
             co.x += d[0]
-            co.y = 0.0 if abs(targets[i][1]) < 1e-9 else co.y + d[1]
+            co.y = 0.0 if abs(co.y) < 1e-9 else co.y + d[1]
             co.z += d[2]
-        for cap, ring_start in ((caps[0], 0), (caps[1], last)):
-            for j in range(per_ring):
-                d = deltas[ring_start + j]
-                co = mesh.vertices[cap + j].co
-                co.x += d[0]
-                co.y = 0.0 if abs(co.y) < 1e-9 else co.y + d[1]
-                co.z += d[2]
         mesh.update()
         print(f"fit: largest error {error * 1000:.1f} mm")
 
@@ -293,7 +390,7 @@ def cut_wheel_arches(obj):
 
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    obj, targets, caps, per_ring = build_cage()
+    obj, targets = build_cage()
     mirror = obj.modifiers.new("mirror", "MIRROR")
     mirror.use_axis = (False, True, False)
     mirror.use_clip = True
@@ -301,7 +398,7 @@ def main():
     subsurf = obj.modifiers.new("subdivision", "SUBSURF")
     subsurf.levels = SUBDIV
     subsurf.render_levels = SUBDIV
-    fit_cage(obj, targets, caps, per_ring)
+    fit_cage(obj, targets)
     # A copy of the fitted cage, mirrored but not subdivided: the viewer draws it as a wire.
     cage = obj.copy()
     cage.data = obj.data.copy()
