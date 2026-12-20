@@ -24,7 +24,7 @@
 - [#7](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/7) Прорезать швы капота, дверей и крышки багажника.
 - [#8](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/8) Повторить три линии на заднем крыле и бампере.
 - [#4](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/4) Сделать фары и решётку.
-- [#14](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/14) Убрать волну заднего торца под фонарями. Делать до #9.
+- [#14](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/14) Убрать волну заднего торца под фонарями. — сделано
 - [#9](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/9) Сделать задние фонари.
 - [#10](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/10) Сделать зеркала, ручки дверей, эмблемы и спойлер.
 
