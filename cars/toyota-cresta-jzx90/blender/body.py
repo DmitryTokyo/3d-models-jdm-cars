@@ -53,6 +53,11 @@ TAIL_BLUR = .10     # the same at the tail: wider than the row step, or the rows
 # Below these heights (nose, tail) the plan keeps one shape: the bumper lip recedes in the side
 # outline, but a plan that changes with height there folds the lower corner.
 PLAN_LOW = (.20, .38)   # nose below the lip wave and tail below the first face row: higher values kinked the plan above them
+TAIL_WIDTH_BLUR = .22   # blur of the flank width at the tail corner, in meters: smooths the shoulder break at 0.78-0.90 m
+TAIL_TAPER_FROM = .76   # height where the tail corner width starts to narrow at TAIL_TAPER instead of following the blur
+TAIL_TAPER = .25    # steepest narrowing of the tail corner width, in m per m of height: FLANK narrows faster at the roof
+TAIL_TAPER_SOFT = .015  # soft_min width at the taper knee, in meters
+TAIL_BLEND = 4      # power of (1 - u^2) that fades the blurred width back to the flank width at TAIL_BACK
 BUMPER_R, BUMPER_TO = .08, (110, 190)   # radius of the lower front corners; it fades out over the arch
 SILL_R = .06        # radius of the lower corners behind the front arch
 TAIL_R = .02        # radius of the lower corners of the rear bumper: 3 cm lifted the face edge at the corner and rippled it
@@ -201,11 +206,31 @@ def blurred(table, limit, sigma=PLAN_BLUR):
     return out
 
 
+def soft_min(a, b, k=1.5):
+    """min(a, b) without a kink: the two values blend within about k of each other."""
+    return min(a, b) - k * math.log1p(math.exp(-abs(a - b) / k))
+
+
+# The flank width blurred over height: the tail corner follows it (see plan_share). Above
+# TAIL_TAPER_FROM it narrows at most at TAIL_TAPER: the roof taper of FLANK there is faster and
+# makes the corner slope jump in height.
+TAIL_WIDTH = blurred([flank_width(i * END_STEP) for i in range(int(1.5 / END_STEP) + 1)],
+                     lambda w: w, sigma=TAIL_WIDTH_BLUR)
+
+
+def tail_width(y):
+    """Width of the tail corner at height y."""
+    top = table_at(TAIL_WIDTH, TAIL_TAPER_FROM) + TAIL_TAPER * TAIL_TAPER_FROM
+    return soft_min(table_at(TAIL_WIDTH, y), top - TAIL_TAPER * y, TAIL_TAPER_SOFT)
+
+
 def plan_share(px, y):
     """Share of the flank width at one station and height: the ends are rounded in plan.
 
     Seen from above, each end is a superellipse that leaves the flank at NOSE_BACK (TAIL_BACK)
-    and meets the centre line at the plan outline of that height.
+    and meets the centre line at the plan outline of that height. At the tail the corner takes
+    the flank width blurred over height (tail_width), so the shoulder break of FLANK does not
+    kink the corner slope across the face; near TAIL_BACK it fades back to the flank width.
     """
     if px < NOSE_BACK:
         back, tip, power = NOSE_BACK, table_at(NOSE_PLAN, max(y, PLAN_LOW[0])), NOSE_POWER
@@ -214,7 +239,11 @@ def plan_share(px, y):
     else:
         return 1.0
     u = min(1, max(0, (px - back) / (tip - back)))
-    return (1 - u ** power) ** (1 / power)
+    share = (1 - u ** power) ** (1 / power)
+    if px < NOSE_BACK:
+        return share
+    near = (1 - u * u) ** TAIL_BLEND
+    return share + (1 - tail_width(y) / flank_width(y)) * (near - share)
 
 
 def half_width(px, y):
@@ -261,15 +290,22 @@ NOSE_PLAN = blurred(FRONT_END, lambda px: min(px, NOSE_LAST - 1))
 REAR_FACE = blurred(held(REAR_END, TAIL_LAST), lambda px: px, sigma=REAR_BLUR)
 
 
-def soft_min(a, b, k=1.5):
-    """min(a, b) without a kink: the two values blend within about k of each other."""
-    return min(a, b) - k * math.log1p(math.exp(-abs(a - b) / k))
-
-
 # The plan tip is never behind the rear face. Under the trunk lid the blur takes in the face
 # below, 4 px behind the lid edge: the face grid then runs past its centre line and bulges the lid.
 TAIL_PLAN = [soft_min(p, f) for p, f in zip(blurred(held(REAR_END, TAIL_LAST), lambda px: px,
                                                     sigma=TAIL_BLUR), REAR_FACE)]
+# The face grid pulls the plan tip out to REAR_FACE by the difference REAR_FACE - TAIL_PLAN.
+# Above the bumper that difference dips at 0.74 m and rises again at 0.88 m (the ledge under
+# the lamps and soft_min), which the flat grid rows show as a wave across the face. Blur the
+# pull; below PULL_LOW hold it at the bumper's value, where the raw difference turns negative
+# (TAIL_PLAN is frozen below PLAN_LOW[1]) and would drag the blurred centre line inward.
+PULL_BLUR = .16     # blur of the pull, in meters: wider than the dip and rise over 0.70-0.88 m
+PULL_LOW = .44      # height where the raw pull is held below it: the bumper outline starts there
+PULL_FROM, PULL_TO = .54, .66   # heights where the blurred pull fades in, in meters
+REAR_PULL = [f - table_at(TAIL_PLAN, max(i * END_STEP, PLAN_LOW[1])) for i, f in enumerate(REAR_FACE)]
+PULL_ROW = round(PULL_LOW / END_STEP)   # the table row of PULL_LOW
+SMOOTH_PULL = blurred([REAR_PULL[max(i, PULL_ROW)] for i in range(len(REAR_PULL))], lambda px: px, sigma=PULL_BLUR)
+REAR_PULL = [p + (q - p) * smoothstep(i * END_STEP, PULL_FROM, PULL_TO) for i, (p, q) in enumerate(zip(REAR_PULL, SMOOTH_PULL))]
 
 
 def tail_plan(y):
@@ -386,8 +422,10 @@ def end_cap(px, front):
         tip = table_at(plan, max(y, PLAN_LOW[0 if front else 1]))      # as in plan_share
         u = (1 - k ** power) ** (1 / power)
         col = back + (tip - back) * u
-        # The plan is pulled inside the last ring; the centre line goes out to the outline.
-        col += (table_at(outline, y) - tip) * (1 - c / cols) ** 2
+        # The plan is pulled inside the last ring; the centre line goes out to the outline,
+        # or to the smooth pull table at the tail.
+        pull = table_at(outline, y) - tip if front else table_at(REAR_PULL, y)
+        col += pull * (1 - c / cols) ** 2
         return to_x(col), y, z_edge * c / cols
     return point
 
