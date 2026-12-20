@@ -71,7 +71,7 @@ Ask with a question tool, or in a plain message. Give the context in the questio
 
 - **A. Continue here.** You, the current model, do the loop of `car-iterate` yourself in the worktree. There is no handoff and no review step. It costs the most tokens.
 - **B. Sonnet, medium effort.** A Claude Code session in an Orca tab: `claude --model sonnet --effort medium`. Use a wrapper file as below, with this command instead of `opencode run`.
-- **C. DeepSeek v4.1 flash.** The cheapest. The user wants maximum effort, but `opencode run` has no effort setting for this model (see **Notes** in `AGENTS.md`), so it runs with its default. Tell the user this in the question.
+- **C. DeepSeek v4.1 flash, maximum reasoning.** The cheapest. Run it with the variant `max`: `-m 'opencode-go/deepseek-v4.1-flash#max'` (see **Notes** in `AGENTS.md`).
 
 Make a recommendation, not a choice, and give the reason:
 

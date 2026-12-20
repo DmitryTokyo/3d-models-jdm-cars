@@ -103,8 +103,13 @@ Notes:
   that only watches that tab.
 - `orca agent launch --agent opencode ...` fails with `agent_launch_pane_already_live` when the first pane
   of the workspace is busy. Use `orca terminal create` instead.
-- `orca agent launch --effort` is refused for `deepseek-v4.1-flash` (no effort levels). The model runs with its default.
-  `opencode run -m <model>#<variant>` accepts any variant name without an error, so it proves nothing.
+- The reasoning level of an `opencode` model is its variant: `-m <model>#<variant>`. For maximum reasoning of
+  DeepSeek, use `opencode run --auto --thinking -m 'opencode-go/deepseek-v4.1-flash#max' ...`
+  (interactive: `opencode mini --model 'opencode-go/deepseek-v4.1-flash#max'`).
+  An unknown variant stops with `Variant unavailable`. To check the variant of a run, read
+  `json_extract(data, '$.model.variant')` of its messages in the table `session_message` of
+  `~/.local/share/opencode/opencode.db` (open it with `mode=ro`).
+- `orca agent launch --effort` is refused for `deepseek-v4.1-flash`. Use `opencode run` with the variant instead.
 - Two agents in one folder edit the same files. For a parallel run, use `orca worktree create --agent`.
 
 ## Where images are
