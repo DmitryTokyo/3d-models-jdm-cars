@@ -17,17 +17,14 @@ wheels/
 # Node
 node_modules/
 
-# Reference photos
-photos/
+# Link to the workspace assets folder (photos, videos, exports)
+/assets
 
 # Temporary files of agents
 .tmp/
 
 # Local agent notes and tasks
 .ai/
-
-# Videos
-videos/
 
 # macOS
 .DS_Store

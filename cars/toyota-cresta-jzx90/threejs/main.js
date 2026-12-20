@@ -928,7 +928,7 @@ if (studio) {
 
 // Each flat view maps world meters onto the pixels of its photo. The front and rear
 // photos are taken from close and low, so they need a separate vertical scale.
-const PHOTOS = '../photos/';
+const PHOTOS = '../../../assets/toyota-cresta-jzx90/photos/';
 const VIEWS = {
   side:  { file: 'side/cresta-9-side.png', cx: 503, ground: 484, scale: 199, from: [0, 0, 10] },
   front: { file: 'front/cresta-6.png', cx: 500, ground: 594, scale: 446, scaleY: 397, from: [-10, 0, 0] },

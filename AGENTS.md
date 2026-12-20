@@ -26,7 +26,7 @@
 This repository is in the workspace `/Users/andimeon/dev/projects/3d-cars-workspace`. The workspace has these folders:
 
 - `worktrees/`: git worktrees of this repository. Create each new worktree here.
-- `assets/`: large files outside git.
+- `assets/`: large files outside git, one folder for each car (see **Where images are**).
 - `secrets/.env`: secrets. `.envrc` loads them. Do not commit secrets.
 - `.venv/`: the Python environment of the repository and all worktrees. uv manages it.
 - `.ai/`: local agent files outside git.
@@ -109,8 +109,14 @@ Notes:
 
 ## Where images are
 
-- Reference photos of the car: `photos/<section>/`, e.g. `photos/left-side-rear/cresta-10.jpg`. Photos are
-  gitignored and served by the preview server.
+- Each car has a slug, for example `toyota-cresta-jzx90` (Toyota Cresta JZX90). Keep its files in these folders:
+  - `cars/<slug>/threejs/`: the Three.js model. Page: `http://127.0.0.1:8765/cars/<slug>/threejs/`.
+  - `cars/<slug>/blender/`: the Blender model (scripts and `.blend` files), when it exists.
+  - `assets/<slug>/photos/<section>/`: reference photos, for example
+    `assets/toyota-cresta-jzx90/photos/left-side-rear/cresta-10.jpg`.
+  - `assets/<slug>/videos/` and other large files of the car, for example `.glb` exports.
+- `assets` in the repository root is a gitignored link to the workspace `assets/` folder. The preview server serves
+  the photos through it. If the link is missing, create it: `ln -s ../assets assets`.
 - An image attached to a chat message is not a file on disk in the repo. Orca saves the original in
   `~/Library/Application Support/orca/agent-session-attachments/<uuid>/orca-paste-<ms>-<uuid>.png`; the newest
   `orca-paste-*` file is the attachment just sent. Do not search the disk for a separate copy.
