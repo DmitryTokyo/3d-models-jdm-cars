@@ -90,7 +90,22 @@ const flat = new THREE.OrthographicCamera();
 const photo = document.getElementById('photo');
 const compare = document.getElementById('compare');
 const opacity = document.getElementById('opacity');
-let view = new URLSearchParams(location.search).get('view') || 'free';
+const params = new URLSearchParams(location.search);
+let view = params.get('view') || 'free';
+
+// A mark link (?cam=&box=) opens one part of the stage from the camera of the user: the agent
+// gets a small, close image of the place without a search over the full view.
+// box = x, y, w, h in parts of the stage; the stage has a fixed aspect, so the parts match on any screen.
+const nums = text => text?.split(',').map(Number).filter(Number.isFinite);
+const cam = nums(params.get('cam'));
+if (cam?.length === 6) {
+  perspective.position.set(...cam.slice(0, 3));
+  controls.target.set(...cam.slice(3));
+  controls.update();
+}
+let box = nums(params.get('box'));
+if (box?.length !== 4) box = null;
+if (params.get('wire') === '1') document.getElementById('wire').checked = true;
 
 function applyOpacity() {
   const over = !photo.hidden;
@@ -103,7 +118,17 @@ function applyOpacity() {
   floor.visible = !VIEWS[view];
 }
 
-function show(name) {
+function setBox(next) {
+  box = next;
+  photo.style.transform = box ? `scale(${1 / box[2]}) translate(${-box[0] * 100}%, ${-box[1] * 100}%)` : '';
+  const url = new URL(location.href);
+  if (!box) for (const key of ['box', 'cam']) url.searchParams.delete(key);
+  history.replaceState(null, '', url);
+  draw();
+}
+
+function show(name, keepBox = false) {
+  if (!keepBox && box) setBox(null);
   view = name in VIEWS ? name : 'free';
   const v = VIEWS[view];
   if (v) {
@@ -154,11 +179,84 @@ function draw() {
     frame = 0;
     resize();
     if (!VIEWS[view] && controls.update()) draw();
-    renderer.render(scene, VIEWS[view] ? flat : perspective);
+    const camera = VIEWS[view] ? flat : perspective;
+    if (box) camera.setViewOffset(1000, 668, box[0] * 1000, box[1] * 668, box[2] * 1000, box[3] * 668);
+    else if (camera.view?.enabled) camera.clearViewOffset();
+    renderer.render(scene, camera);
   });
 }
 controls.addEventListener('change', draw);
 addEventListener('resize', draw);
-show(view);
+show(view, true);
+// A turn of the camera leaves the close part and shows the full stage again.
+controls.addEventListener('start', () => { if (box) setBox(null); });
+
+// Marking: drag a frame over the model (or click a point). The page copies a link to this place.
+const stage = document.getElementById('stage');
+const markButton = document.getElementById('mark');
+const markBox = document.getElementById('mark-box');
+const toast = document.getElementById('toast');
+let marking = false, start = null;
+function setMarking(on) {
+  marking = on;
+  markButton.classList.toggle('active', on);
+  stage.classList.toggle('marking', on);
+  controls.enabled = !on && !VIEWS[view];
+}
+markButton.addEventListener('click', () => setMarking(!marking));
+const part = e => {
+  const r = canvas.getBoundingClientRect();
+  return [Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1), Math.min(Math.max((e.clientY - r.top) / r.height, 0), 1)];
+};
+canvas.addEventListener('pointerdown', e => {
+  if (!marking) return;
+  start = part(e);
+  try { canvas.setPointerCapture(e.pointerId); } catch { /* a synthetic event has no pointer */ }
+});
+canvas.addEventListener('pointermove', e => {
+  if (!start) return;
+  const [x, y] = part(e);
+  Object.assign(markBox.style, { left: `${Math.min(x, start[0]) * 100}%`, top: `${Math.min(y, start[1]) * 100}%`,
+    width: `${Math.abs(x - start[0]) * 100}%`, height: `${Math.abs(y - start[1]) * 100}%` });
+  markBox.hidden = false;
+});
+canvas.addEventListener('pointerup', e => {
+  if (!start) return;
+  const [x, y] = part(e);
+  // A square in parts of the stage keeps the aspect of the stage. A click gives a frame of 20 %.
+  const size = Math.min(Math.max(Math.abs(x - start[0]), Math.abs(y - start[1]), .2 / 1.15) * 1.15, 1);
+  const clamp = c => Math.min(Math.max(c - size / 2, 0), 1 - size);
+  let next = [clamp((x + start[0]) / 2), clamp((y + start[1]) / 2), size, size];
+  // A mark inside a close part is a part of that part.
+  if (box) next = [box[0] + next[0] * box[2], box[1] + next[1] * box[3], next[2] * box[2], next[3] * box[3]];
+  start = null;
+  markBox.hidden = true;
+  setMarking(false);
+  setBox(next);
+  copyLink();
+});
+
+function copyLink() {
+  // Plain commas, not %2C: the link stays short and readable in the chat.
+  const list = values => values.map(v => +v.toFixed(3)).join(',');
+  const query = [`view=${view}`];
+  if (!VIEWS[view]) {
+    const p = perspective.position, t = controls.target;
+    query.push(`cam=${list([p.x, p.y, p.z, t.x, t.y, t.z])}`);
+  }
+  query.push(`box=${list(box)}`);
+  if (document.getElementById('wire').checked) query.push('wire=1');
+  const link = `${location.origin}${location.pathname}?${query.join('&')}`;
+  history.replaceState(null, '', link);
+  const say = text => {
+    toast.textContent = text;
+    toast.hidden = false;
+    clearTimeout(say.timer);
+    say.timer = setTimeout(() => { toast.hidden = true; }, 6000);
+  };
+  navigator.clipboard.writeText(link).then(
+    () => say('Ссылка скопирована. Вставь её в чат и напиши, что здесь не так. Кнопка 3D или поворот — назад.'),
+    () => say(link));
+}
 // For checks from the console: move the camera with debug.perspective and call debug.draw().
 window.debug = { perspective, controls, draw, glass, trim, scene };

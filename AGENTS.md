@@ -64,6 +64,11 @@ libraries.
   Add `?v=<random>` to the URL to skip the cache.
 - Take a screenshot: `orca screenshot --format png --json`. The `result.path` field has the file path.
   Copy the file to `/Users/andimeon/dev/projects/3d-cars-workspace/.ai/.tmp/` if you need it later.
+- A screenshot is large. Before you look at it, crop it to the `#stage` element (its `getBoundingClientRect()`
+  is in screenshot pixels) and scale it down to 900 px wide or less.
+- The user can send a mark link of the Blender page (`?view=…&cam=…&box=…`). The button «Отметить» makes it:
+  the page shows only the marked box, close, from the camera of the user. Open the link, take one screenshot,
+  and look at it before you make your own views. The user's words in the message tell what is wrong there.
 - Read and analyze images (photos and screenshots) with `direnv exec . python <script>`.
   Your shell does not load direnv, so always start Python with `direnv exec .`. The environment has these packages:
   - Pillow (`from PIL import Image`): open, crop, resize, compare, and put images side by side.
