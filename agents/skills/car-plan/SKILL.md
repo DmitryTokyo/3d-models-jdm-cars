@@ -18,7 +18,7 @@ Name the task `<slug>-<part>`, for example `toyota-cresta-jzx90-nose`. Make the 
 ## 2. Make the worktree and the tab
 
 1. Create the worktree:
-   `orca worktree create --name <task> --repo path:<repo root> --base-branch main --setup skip --json`.
+   `orca worktree create --name <task> --repo path:<repo root> --base-branch main --setup run --json`.
    Keep `path` and `branch` from the answer.
 2. Link the shared folders into the worktree:
    `ln -s ../../../assets <path>/assets` and `ln -s ../../../3d-cars/node_modules <path>/node_modules`.
