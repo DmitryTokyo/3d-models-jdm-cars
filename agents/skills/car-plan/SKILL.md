@@ -81,6 +81,13 @@ Make a recommendation, not a choice, and give the reason:
 
 The user can name another model or effort. Use it as written.
 
+Before the launch, create `.ai/tasks/<task>/log.md` with these two lines. The worker reads the log first, so it must exist; the second line shows the format of a try.
+
+```
+# Log: <task>
+try N | change | target iou, p95 | other views iou | kept or undone
+```
+
 For B and C launch the worker as **Run another agent or model** in `AGENTS.md` describes. Use these values:
 
 - Model: the one the user chose. `opencode models` lists the models of `opencode`.
