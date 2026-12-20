@@ -5,6 +5,7 @@
 - Toyota Cresta JZX90 на Three.js: `cars/toyota-cresta-jzx90/threejs/`.
 - Кузов Toyota Cresta JZX90 из Blender: `cars/toyota-cresta-jzx90/blender/`.
 - История проекта и решений: [docs/history.md](docs/history.md).
+- Роадмап и этапы работы: [docs/roadmap.md](docs/roadmap.md).
 
 ## Как открыть модель
 
