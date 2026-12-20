@@ -56,6 +56,15 @@ floor.rotation.x = -Math.PI / 2;
 scene.add(floor);
 
 let body = null, wire = null;
+// Iteration of the body: body.py writes it at each build.
+fetch(`build/version.json?v=${Date.now()}`).then(r => r.ok ? r.json() : null).then(v => {
+  if (!v) return;
+  const el = document.getElementById('version');
+  const edited = v.edited ? ' + правки' : '';
+  el.innerHTML = `<b>Итерация ${v.iteration}${edited}</b> · ${v.commit}<small></small>`;
+  el.querySelector('small').textContent = `${v.subject} · сборка ${v.built}`;
+  el.hidden = false;
+}).catch(() => {});
 new GLTFLoader().load(`build/body.glb?v=${Date.now()}`, gltf => {
   gltf.scene.traverse(m => {
     if (!m.isMesh) return;

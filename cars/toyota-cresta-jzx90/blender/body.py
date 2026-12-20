@@ -3,15 +3,18 @@
 Run from the repository root:
     blender -b --factory-startup -P cars/toyota-cresta-jzx90/blender/body.py
 
-The script writes build/body.glb and build/body.blend next to this file.
+The script writes build/body.glb, build/body.blend and build/version.json next to this file.
 
 Coordinates follow the Three.js model: x along the car (the nose is at -x),
 y up, z across. Units are meters. Blender is z-up, so a point (x, y, z) of the
 model is stored as (x, -z, y); the glTF export turns it back into (x, y, z).
 """
+import json
 import math
 import os
+import subprocess
 import sys
+import time
 
 import bpy
 
@@ -562,6 +565,23 @@ def main():
     bpy.ops.export_scene.gltf(filepath=os.path.join(BUILD, "body.glb"), export_format="GLB",
                               use_selection=True, export_apply=True)
     print("wrote", os.path.join(BUILD, "body.glb"))
+    write_version()
+
+
+def write_version():
+    """build/version.json for the page: the iteration is the number of commits that changed the model scripts."""
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=HERE, capture_output=True, text=True).stdout.strip()
+    scripts = "*.py"
+    info = {
+        "iteration": int(git("rev-list", "--count", "HEAD", "--", scripts) or 0),
+        "commit": git("log", "-1", "--format=%h", "--", scripts),
+        "subject": git("log", "-1", "--format=%s", "--", scripts),
+        "edited": bool(git("status", "--porcelain", "--", scripts)),
+        "built": time.strftime("%Y-%m-%d %H:%M"),
+    }
+    with open(os.path.join(BUILD, "version.json"), "w") as f:
+        json.dump(info, f, ensure_ascii=False)
 
 
 if __name__ == "__main__":
