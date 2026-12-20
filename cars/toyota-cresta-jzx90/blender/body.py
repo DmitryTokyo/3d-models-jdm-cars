@@ -42,7 +42,7 @@ FRONT_PX, REAR_PX = 30, 976
 NOSE_BACK, NOSE_LAST, NOSE_POWER = 120, 36, 2.6
 TAIL_BACK, TAIL_LAST, TAIL_POWER = 880, 955, 3.0
 END_STEP = .002     # height step of the outline tables, in meters
-REAR_BLUR = .03     # blur of the rear face profile, in meters
+REAR_BLUR = .06     # blur of the rear face profile, in meters: wider than 3 cm to soften the ledge under the lamps
 PLAN_BLUR = .05     # blur of the plan outline across heights, in meters
 TAIL_BLUR = .10     # the same at the tail: wider than the row step, or the rows show as waves
 # Below these heights (nose, tail) the plan keeps one shape: the bumper lip recedes in the side
