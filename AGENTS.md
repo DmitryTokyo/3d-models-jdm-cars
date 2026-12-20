@@ -126,3 +126,10 @@ Notes:
 ## Reports
 
 - Do not write that you did not push to the remote repository. The user knows this.
+
+## Skills
+
+- All skills of this repository are in `agents/skills/`. The link `.claude/skills` makes them visible to Claude Code.
+- To build or improve a part of a car, use `agents/skills/car-plan/SKILL.md`.
+  The planner writes a spec, a cheap model makes the edits, and the planner reviews the result.
+- `tools/compare.py` scores a model view against its photo by the silhouette. Run it with `--help` for the options.

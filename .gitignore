@@ -14,8 +14,8 @@ wheels/
 .openchamber/
 
 
-# Node
-node_modules/
+# Node (a folder here, a link in the worktrees)
+node_modules
 
 # Link to the workspace assets folder (photos, videos, exports)
 /assets
@@ -31,3 +31,6 @@ node_modules/
 
 # Secrets
 .env
+
+# Link to the Orca worktrees, so the preview server serves them
+/worktrees
