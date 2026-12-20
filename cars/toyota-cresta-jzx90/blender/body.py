@@ -28,8 +28,10 @@ TOP = [[30, 372], [34, 365], [41, 361], [43, 343], [53, 335], [90, 324], [150, 3
        [318, 287], [350, 268], [390, 242], [420, 228], [445, 220], [500, 214], [560, 211], [620, 212], [670, 216],
        [697, 221], [720, 233], [760, 251], [800, 265], [825, 273], [880, 276], [940, 281], [955, 285], [963, 305],
        [966, 345], [975, 354], [976, 385]]
-BOTTOM = [[30, 415], [40, 441], [115, 446], [265, 444], [682, 445], [838, 435], [900, 424], [945, 418],
-          [966, 412], [976, 385]]
+# The corner at column 40 is rounded on a 10 px fillet (columns 38, 41, 44, 46): the sharp corner
+# made the smooth floor overshoot and sag behind the lower lip of the nose.
+BOTTOM = [[30, 415], [38, 435.7], [41, 439.4], [44, 441.0], [46, 441.4], [115, 446], [265, 444], [682, 445],
+          [838, 435], [900, 424], [945, 418], [966, 412], [976, 385]]
 WHEELS = [187, 757]
 WHEEL_Y, ARCH_R = 423, 75
 # Height, half width and slope of the flank (front and rear photos).
@@ -47,7 +49,7 @@ PLAN_BLUR = .05     # blur of the plan outline across heights, in meters
 TAIL_BLUR = .10     # the same at the tail: wider than the row step, or the rows show as waves
 # Below these heights (nose, tail) the plan keeps one shape: the bumper lip recedes in the side
 # outline, but a plan that changes with height there folds the lower corner.
-PLAN_LOW = (.30, .42)
+PLAN_LOW = (.20, .42)   # nose lower than the lip wave: a higher value kinked the plan above the lip
 BUMPER_R, BUMPER_TO = .08, (110, 190)   # radius of the lower front corners; it fades out over the arch
 SILL_R = .06        # radius of the lower corners behind the front arch
 TAIL_R = .03        # radius of the lower corners of the rear bumper
@@ -431,7 +433,16 @@ def build_cage():
     mesh.update()
     obj = bpy.data.objects.new("body", mesh)
     bpy.context.scene.collection.objects.link(obj)
-    return obj, [None if i in free else v[2] if i in floor else v for i, v in enumerate(verts)]
+    targets = [None if i in free else v[2] if i in floor else v for i, v in enumerate(verts)]
+    # The last floor row before the round lower corner is fitted flat, so the cage dips below the
+    # outline between the last two floor rows. Raise its target by the corner-lift share that
+    # subdivision would give it; the lift fades out behind the nose so the back of the car stays.
+    for i, px in enumerate(columns):
+        k = 1 - smoothstep(px, NOSE_BACK, NOSE_BACK + 60)
+        if k:
+            j = i * per_ring + CROWN_ROWS - 2
+            targets[j] += k * corner_radius(px) * (1 - math.sqrt(.5)) / 8
+    return obj, targets
 
 
 def fit_cage(obj, targets):
