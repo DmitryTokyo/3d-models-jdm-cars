@@ -1,6 +1,6 @@
 ---
 name: car-plan
-description: Plan one part of a car model for a cheap worker model, launch the worker, and accept or reject its result. Use when the user asks to build or improve a part of a car model, or to make the car work cheaper.
+description: Plan one part of a car model for a cheap worker model, ask the user who works, launch the worker, and accept or reject its result. Use when the user asks to build or improve a part of a car model, or to make the car work cheaper.
 ---
 
 # Car plan
@@ -63,15 +63,25 @@ Write `.ai/tasks/<task>/spec.md` with these sections:
 
 The spec is complete when the worker can run the loop with no question. Check that each command in it runs as written.
 
-## 5. Launch the worker
+## 5. Ask who works, then launch
 
-Launch the worker as **Run another agent or model** in `AGENTS.md` describes. Use these values:
+Before you start any other agent or subagent, and before you do the edits yourself, ask the user who works. This covers every worker you talk to again and again and whose result you accept. Ask once for each part. The user may have named the worker already in this request: then do not ask.
 
-- Model: `opencode-go/deepseek-v4.1-flash`, unless the user names another one. `opencode models` lists the models.
+Ask with a question tool, or in a plain message. Give the context in the question: the part, the spec in two lines, the number of tries. Offer these options and mark the first as recommended:
+
+- **A. Continue here.** You, the current model, do the loop of `car-iterate` yourself in the worktree. There is no handoff and no review step. It costs the most tokens.
+- **B. Sonnet, medium effort.** A Claude Code session in an Orca tab: `claude --model sonnet --effort medium`. Use a wrapper file as below, with this command instead of `opencode run`.
+- **C. DeepSeek v4.1 flash.** The cheapest. The user wants maximum effort, but `opencode run` has no effort setting for this model (see **Notes** in `AGENTS.md`), so it runs with its default. Tell the user this in the question.
+
+The user can name another model or effort. Use it as written.
+
+For B and C launch the worker as **Run another agent or model** in `AGENTS.md` describes. Use these values:
+
+- Model: the one the user chose. `opencode models` lists the models of `opencode`.
 - Repository root of the wrapper: the worktree path.
 - Prompt: `Read agents/skills/car-iterate/SKILL.md and follow it. The spec is <spec path>. The log is .ai/tasks/<task>/log.md.` Write full paths.
 
-End the turn after the waiter starts.
+End the turn after the waiter starts. For A there is no waiter: do the loop, then go to step 6.
 
 ## 6. Review
 
