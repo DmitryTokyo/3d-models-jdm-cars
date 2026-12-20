@@ -50,6 +50,7 @@ TAIL_BLUR = .10     # the same at the tail: wider than the row step, or the rows
 PLAN_LOW = (.30, .42)
 BUMPER_R, BUMPER_TO = .08, (110, 190)   # radius of the lower front corners; it fades out over the arch
 SILL_R = .06        # radius of the lower corners behind the front arch
+TAIL_R = .03        # radius of the lower corners of the rear bumper
 NOSE_ROUND, TAIL_SQUARE = (NOSE_LAST, 60), (840, 900)   # where the corner radius grows and fades
 CABIN_FROM, CABIN_TO = 350, 825
 SUBDIV = 3          # subdivision level of the exported shell
@@ -251,11 +252,56 @@ def held(table, px):
 
 FRONT_END, REAR_END = outline_ends()
 NOSE_PLAN = blurred(FRONT_END, lambda px: min(px, NOSE_LAST - 1))
-# The plan tip stays 4 px behind the last station. At the trunk lid the outline ends 2 px behind
-# it: a tip there makes the last ring narrow and kinks the lid corner, a tip far behind bulges it.
-TAIL_PLAN = blurred(held(REAR_END, TAIL_LAST), lambda px: max(px, TAIL_LAST + 4), sigma=TAIL_BLUR)
 # The rear face has a ledge under the lamps that falls between the grid rows; blur it.
 REAR_FACE = blurred(held(REAR_END, TAIL_LAST), lambda px: px, sigma=REAR_BLUR)
+
+
+def soft_min(a, b, k=1.5):
+    """min(a, b) without a kink: the two values blend within about k of each other."""
+    return min(a, b) - k * math.log1p(math.exp(-abs(a - b) / k))
+
+
+# The plan tip is never behind the rear face. Under the trunk lid the blur takes in the face
+# below, 4 px behind the lid edge: the face grid then runs past its centre line and bulges the lid.
+TAIL_PLAN = [soft_min(p, f) for p, f in zip(blurred(held(REAR_END, TAIL_LAST), lambda px: px,
+                                                    sigma=TAIL_BLUR), REAR_FACE)]
+
+
+def tail_plan(y):
+    return table_at(TAIL_PLAN, max(y, PLAN_LOW[1]))
+
+
+# The rear rings follow the plan outline at each height: at every height the last ring takes the
+# same share TAIL_U of the way from TAIL_BACK to the plan tip. A last ring on one column (TAIL_LAST)
+# leaves the end face 1 px deep at the lid and 20 px deep at the bumper, and the lid corner fits
+# in neither the tube nor the face.
+TAIL_GAP = 2        # the last rear ring stays this many pixels in front of the plan tip at the lid
+TAIL_U = 1 - TAIL_GAP / (tail_plan(section(TAIL_LAST)[0]) - TAIL_BACK)
+
+
+def tail_last(y):
+    """Column of the last rear ring at one height."""
+    a = TAIL_BACK + TAIL_U * (tail_plan(y) - TAIL_BACK)
+    return soft_min(a, table_at(REAR_FACE, y) - TAIL_GAP)
+
+
+def column(px, y):
+    """Side-photo column of the ring of station px at height y; behind TAIL_BACK it follows the outline."""
+    if px <= TAIL_BACK:
+        return px
+    return TAIL_BACK + (px - TAIL_BACK) / (TAIL_LAST - TAIL_BACK) * (tail_last(y) - TAIL_BACK)
+
+
+def ring_section(px):
+    """section() of the ring of station px. Behind TAIL_BACK, top and bottom are taken at their column."""
+    top, bottom, crown, edge = section(px)
+    if px <= TAIL_BACK:
+        return top, bottom, crown, edge
+    for _ in range(4):
+        top = top_at(column(px, top))
+        bottom = min(bottom_at(column(px, bottom)), top - .05)
+    crown = min(crown, (top - bottom) / 3)
+    return top, bottom, crown, top - crown
 
 
 def crown_y(px, z):
@@ -270,39 +316,44 @@ def corner_radius(px):
 
     The front photo shows round lower corners of the front bumper (BUMPER_R). The sill behind it
     keeps SILL_R, so the front view shows the round corner. The radius goes to 0 at the tip of the
-    nose, where the plan is round already, and at the tail, so the side outline stays.
+    nose, where the plan is round already. At the tail it shrinks to TAIL_R: a square corner there
+    makes the fit pull the floor down near the corner, and the lower edge of the bumper waves.
     """
     r = SILL_R + (BUMPER_R - SILL_R) * (1 - smoothstep(px, *BUMPER_TO))
-    return r * smoothstep(px, *NOSE_ROUND) * (1 - smoothstep(px, *TAIL_SQUARE))
+    return (r + (TAIL_R - r) * smoothstep(px, *TAIL_SQUARE)) * smoothstep(px, *NOSE_ROUND)
 
 
 def ring(px):
     """Half of one cross-section, from the bottom centre around the side to the top centre.
 
-    Each point is (y, z). z is 0 at the centre line and grows outwards.
+    Each point is (column, y, z): the side-photo column, the height and the distance from the
+    centre line. The column is px, except behind TAIL_BACK (see column()).
     """
-    top, bottom, crown, edge = section(px)
+    top, bottom, crown, edge = ring_section(px)
     belt = min(.96, edge - .03)
     radius = corner_radius(px)
     base = min(bottom, belt - .05) + radius
+
+    def width(y):
+        return half_width(column(px, y), y)
     # The floor has as many points as the crown, so a regular grid can close each end (end_cap).
     # Its last point lies on the arc of the lower corner; without the arc it is halfway out.
-    pts = [(bottom, half_width(px, bottom) * .5 * c / (CROWN_ROWS - 1)) for c in range(CROWN_ROWS - 1)]
+    pts = [(bottom, width(bottom) * .5 * c / (CROWN_ROWS - 1)) for c in range(CROWN_ROWS - 1)]
     lift = radius * (1 - math.sqrt(.5))
-    half = half_width(px, bottom) * .5
-    on_arc = max(half, half_width(px, bottom + lift) - lift)
+    half = width(bottom) * .5
+    on_arc = max(half, width(bottom + lift) - lift)
     pts.append((bottom + lift, half + (on_arc - half) * min(1, radius / SILL_R)))
     for r in range(SIDE_ROWS + 1):
         y = base + (belt - base) * r / SIDE_ROWS
-        pts.append((y, half_width(px, y)))
+        pts.append((y, width(y)))
     for r in range(1, UPPER_ROWS + 1):
         y = belt + (edge - belt) * r / UPPER_ROWS
-        pts.append((y, half_width(px, y)))
-    w_top = half_width(px, edge)
+        pts.append((y, width(y)))
+    w_top = width(edge)
     for a in range(1, CROWN_ROWS + 1):
         t = 1 - a / CROWN_ROWS
         pts.append((edge + crown * math.sqrt(1 - t * t), w_top * t))
-    return pts
+    return [(column(px, y), y, z) for y, z in pts]
 
 
 def blender_co(x, y, z):
@@ -324,8 +375,8 @@ def end_cap(px, front):
     cols = CROWN_ROWS
 
     def point(c, r):
-        y, z_edge = pts[cols + r]
-        k_edge = plan_share(px, y)
+        _, y, z_edge = pts[cols + r]
+        k_edge = z_edge / flank_width(y)
         k = k_edge * c / cols
         tip = table_at(plan, max(y, PLAN_LOW[0 if front else 1]))      # as in plan_share
         u = (1 - k ** power) ** (1 / power)
@@ -337,9 +388,9 @@ def end_cap(px, front):
 
 
 def build_cage():
-    """Return the cage mesh object and the target position of every vertex."""
+    """Return the cage mesh object and the target of every vertex: a position, a height or None."""
     columns = stations()
-    rings = [[(to_x(px), y, z) for y, z in ring(px)] for px in columns]
+    rings = [[(to_x(col), y, z) for col, y, z in ring(px)] for px in columns]
     per_ring = len(rings[0])
     rows = per_ring - 2 * CROWN_ROWS - 1          # flank segments: the grid rows of a cap
     verts = [blender_co(*p) for r in rings for p in r]
@@ -349,11 +400,14 @@ def build_cage():
         for j in range(per_ring - 1):
             faces.append((b + j, b + j + 1, a + j + 1, a + j))
     cols = CROWN_ROWS
-    # Points that only shape the surface and are not fitted: the floor off the centre line, and
-    # the inner points of the end faces off the centre line.
-    # Near the end faces the lower corner (j = CROWN_ROWS) is free too: fitted, it zigzags.
+    # Points that only shape the surface and are not fitted: the lower corner, and the inner
+    # points of the end faces off the centre line.
+    # Near the end faces the first flank point (j = CROWN_ROWS) is free too: fitted, it zigzags.
+    # The floor off the centre line is fitted by height only (floor). Free, it stays above the
+    # fitted centre line, and the centre line makes a keel under the nose.
     free = {i * per_ring + j for i, px in enumerate(columns)
-            for j in range(1, CROWN_ROWS + (px < NOSE_LAST + 30 or px > TAIL_LAST - 25))}
+            for j in range(CROWN_ROWS - 1, CROWN_ROWS + (px < NOSE_LAST + 30 or px > TAIL_LAST - 25))}
+    floor = {i * per_ring + j for i in range(len(columns)) for j in range(1, CROWN_ROWS - 1)}
     for px, start, front in ((columns[0], 0, True), (columns[-1], (len(rings) - 1) * per_ring, False)):
         point = end_cap(px, front)
         grid = {}
@@ -377,7 +431,7 @@ def build_cage():
     mesh.update()
     obj = bpy.data.objects.new("body", mesh)
     bpy.context.scene.collection.objects.link(obj)
-    return obj, [None if i in free else v for i, v in enumerate(verts)]
+    return obj, [None if i in free else v[2] if i in floor else v for i, v in enumerate(verts)]
 
 
 def fit_cage(obj, targets):
@@ -387,7 +441,9 @@ def fit_cage(obj, targets):
     position). Near the end faces the correction is also pulled towards the mean of its
     neighbours by FIT_SMOOTH, so it makes a smooth field there: a target that the surface cannot
     meet leaves a small error instead of a fold. Points without a target take the mean of their
-    neighbours. The centre line and the middle of the car are fitted exactly.
+    neighbours. A target that is one number is a height: the point is fitted up and down and
+    takes the mean of its neighbours across. The centre line and the middle of the car are
+    fitted exactly.
     """
     mesh = obj.data
     start = [v.co.copy() for v in mesh.vertices]
@@ -400,7 +456,12 @@ def fit_cage(obj, targets):
     for i, want in enumerate(targets):
         px = start[i].x * SIDE["scale"] + SIDE["cx"]
         ends = max(1 - smoothstep(px, NOSE_BACK, NOSE_BACK + 40), smoothstep(px, TAIL_BACK - 40, TAIL_BACK))
-        pull.append(1.0 if want is None else 0.0 if abs(want[1]) < 1e-9 else FIT_SMOOTH * ends)
+        if want is None:
+            pull.append((1.0, 1.0, 1.0))
+        elif isinstance(want, float):
+            pull.append((1.0, 1.0, FIT_SMOOTH * ends))
+        else:
+            pull.append((0.0,) * 3 if abs(want[1]) < 1e-9 else (FIT_SMOOTH * ends,) * 3)
     shift = [(0.0, 0.0, 0.0)] * len(start)
     for _ in range(FIT_STEPS):
         depsgraph = bpy.context.evaluated_depsgraph_get()
@@ -409,13 +470,16 @@ def fit_cage(obj, targets):
         new = []
         for i, want in enumerate(targets):
             mean = [sum(shift[j][c] for j in near[i]) / len(near[i]) for c in range(3)]
-            s = [shift[i][c] + (mean[c] - shift[i][c]) * pull[i] for c in range(3)]
+            s = [shift[i][c] + (mean[c] - shift[i][c]) * pull[i][c] for c in range(3)]
             if want is not None:
                 got = evaluated.vertices[i].co
-                d = (want[0] - got[0], want[1] - got[1], want[2] - got[2])
+                if isinstance(want, float):
+                    d = (0.0, 0.0, want - got[2])
+                else:
+                    d = (want[0] - got[0], want[1] - got[1], want[2] - got[2])
                 e = math.sqrt(d[0] ** 2 + d[1] ** 2 + d[2] ** 2)
                 error = max(error, e)
-                if abs(want[1]) < 1e-9:
+                if not isinstance(want, float) and abs(want[1]) < 1e-9:
                     centre = max(centre, e)
                 s = [s[c] + d[c] for c in range(3)]
             new.append(s)
