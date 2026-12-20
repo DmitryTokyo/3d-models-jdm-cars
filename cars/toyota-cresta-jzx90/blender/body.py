@@ -11,8 +11,12 @@ model is stored as (x, -z, y); the glTF export turns it back into (x, y, z).
 """
 import math
 import os
+import sys
 
 import bpy
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import glass  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BUILD = os.path.join(HERE, "build")
@@ -158,16 +162,28 @@ def stations():
 SIDE_ROWS, UPPER_ROWS, CROWN_ROWS = 10, 4, 5
 
 
+def section(px):
+    """Top, bottom, crown height and top corner height of one cross-section."""
+    top = top_at(px)
+    bottom = min(bottom_at(px), top - .05)
+    flatten = smoothstep(px, 895, 958)
+    crown = min(.045 - .036 * flatten, (top - bottom) / 3)
+    return top, bottom, crown, top - crown
+
+
+def crown_y(px, z):
+    """Height of the crowned top at the side-photo column px and the distance z from the centre."""
+    _, _, crown, edge = section(px)
+    t = min(1, abs(z) / half_width(px, edge))
+    return edge + crown * math.sqrt(1 - t * t)
+
+
 def ring(px):
     """Half of one cross-section, from the bottom centre around the side to the top centre.
 
     Each point is (y, z). z is 0 at the centre line and grows outwards.
     """
-    top = top_at(px)
-    bottom = min(bottom_at(px), top - .05)
-    flatten = smoothstep(px, 895, 958)
-    crown = min(.045 - .036 * flatten, (top - bottom) / 3)
-    edge = top - crown
+    top, bottom, crown, edge = section(px)
     belt = min(.96, edge - .03)
     base = min(bottom, belt - .05)
     pts = [(bottom, 0.0), (bottom, half_width(px, bottom) * .5)]
@@ -217,6 +233,7 @@ def build_cage():
             faces.append(f if flip else f[::-1])
         inner = list(range(cap, cap + per_ring))
         faces.append(tuple(inner[::-1]) if flip else tuple(inner))
+    faces = [f[::-1] for f in faces]          # outward normals
     mesh = bpy.data.meshes.new("body_cage")
     mesh.from_pydata(verts, [], faces)
     mesh.update()
@@ -268,6 +285,7 @@ def cut_wheel_arches(obj):
         boolean = obj.modifiers.new(f"arch_{px}", "BOOLEAN")
         boolean.operation = "DIFFERENCE"
         boolean.solver = "EXACT"
+        boolean.material_mode = "INDEX"     # keep the paint slot, add no empty slot of the cutter
         boolean.object = cutter
         cutter.hide_set(True)
         cutter.hide_render = True
@@ -290,26 +308,31 @@ def main():
     cage.name = "cage"
     cage.modifiers.remove(cage.modifiers["subdivision"])
     bpy.context.scene.collection.objects.link(cage)
+    obj.data.materials.append(glass.material("paint", (.86, .87, .88), .25))
     cut_wheel_arches(obj)
     bpy.context.view_layer.objects.active = obj
     obj.select_set(True)
+    for modifier in list(obj.modifiers):
+        bpy.ops.object.modifier_apply(modifier=modifier.name)
+    for cutter in [o for o in bpy.data.objects if o.name.startswith("arch_cutter")]:
+        bpy.data.objects.remove(cutter)
+    # The boolean leaves an empty material slot of the cutter; no face uses it.
+    while None in list(obj.data.materials):
+        obj.data.materials.pop(index=list(obj.data.materials).index(None))
     bpy.ops.object.shade_smooth_by_angle(angle=math.radians(35))
-
-    paint = bpy.data.materials.new("paint")
-    paint.diffuse_color = (.86, .87, .88, 1)
-    shader = paint.node_tree.nodes.get("Principled BSDF")
-    shader.inputs["Base Color"].default_value = (.86, .87, .88, 1)
-    shader.inputs["Roughness"].default_value = .25
-    obj.data.materials.append(paint)
+    panels = glass.add_windows(obj, sys.modules[__name__])
 
     os.makedirs(BUILD, exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(BUILD, "body.blend"))
     bpy.ops.object.select_all(action="DESELECT")
     obj.select_set(True)
     cage.select_set(True)
+    for panel in panels:
+        panel.select_set(True)
     bpy.ops.export_scene.gltf(filepath=os.path.join(BUILD, "body.glb"), export_format="GLB",
                               use_selection=True, export_apply=True)
     print("wrote", os.path.join(BUILD, "body.glb"))
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -29,6 +29,13 @@ scene.add(sun, new THREE.HemisphereLight(0xffffff, 0x8a8478, .5));
 // Glossy pale paint: the reflections show every dent of the surface.
 const paint = new THREE.MeshPhysicalMaterial({ color: 0x7d838b, roughness: .3, metalness: .2, clearcoat: 1,
   clearcoatRoughness: .05, side: THREE.DoubleSide });
+// Dark cabin under the glass, black seals and a tinted glass over them.
+const cabin = new THREE.MeshStandardMaterial({ color: 0x0b0c0e, roughness: .85, side: THREE.DoubleSide });
+const trim = new THREE.MeshStandardMaterial({ color: 0x060708, roughness: .8, envMapIntensity: .15, side: THREE.DoubleSide });
+const glass = new THREE.MeshPhysicalMaterial({ color: 0x1a2428, roughness: .02, metalness: 0, transparent: true,
+  opacity: .5, envMapIntensity: .55, side: THREE.DoubleSide, depthWrite: false });
+const MATERIALS = { paint, interior: cabin, trim, glass };
+const pick = m => MATERIALS[m?.name?.replace(/\.\d+$/, '')] ?? paint;
 const wireMat = new THREE.MeshBasicMaterial({ color: 0x1f6fd1, wireframe: true });
 const rubber = new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: .85 });
 const rim = new THREE.MeshStandardMaterial({ color: 0x9a9ea3, roughness: .35, metalness: .8 });
@@ -56,10 +63,11 @@ new GLTFLoader().load(`build/body.glb?v=${Date.now()}`, gltf => {
       wire = m;
       m.material = wireMat;
       m.visible = document.getElementById('wire').checked;
-    } else {
-      body = m;
-      m.material = paint;
+      return;
     }
+    // Blender material names: paint, interior, trim, glass.
+    m.material = Array.isArray(m.material) ? m.material.map(pick) : pick(m.material);
+    if (m.material === glass || m.material.includes?.(glass)) m.renderOrder = 1;
   });
   car.add(gltf.scene);
   document.getElementById('status').remove();
@@ -86,10 +94,11 @@ let view = new URLSearchParams(location.search).get('view') || 'free';
 
 function applyOpacity() {
   const over = !photo.hidden;
-  for (const m of [paint, rubber, rim, wireMat]) {
-    m.transparent = over;
-    m.opacity = over ? opacity.value / 100 : 1;
-    m.depthWrite = !over;
+  for (const m of [paint, rubber, rim, wireMat, cabin, trim, glass]) {
+    m.userData.opacity ??= m.opacity;
+    m.transparent = over || m === glass;
+    m.opacity = m.userData.opacity * (over ? opacity.value / 100 : 1);
+    m.depthWrite = !over && m !== glass;
   }
   floor.visible = !VIEWS[view];
 }
@@ -151,3 +160,5 @@ function draw() {
 controls.addEventListener('change', draw);
 addEventListener('resize', draw);
 show(view);
+// For checks from the console: move the camera with debug.perspective and call debug.draw().
+window.debug = { perspective, controls, draw, glass, trim, scene };
