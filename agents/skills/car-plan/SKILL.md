@@ -67,11 +67,17 @@ The spec is complete when the worker can run the loop with no question. Check th
 
 Before you start any other agent or subagent, and before you do the edits yourself, ask the user who works. This covers every worker you talk to again and again and whose result you accept. Ask once for each part. The user may have named the worker already in this request: then do not ask.
 
-Ask with a question tool, or in a plain message. Give the context in the question: the part, the spec in two lines, the number of tries. Offer these options and mark the first as recommended:
+Ask with a question tool, or in a plain message. Give the context in the question: the part, the spec in two lines, the number of tries. Offer these options:
 
 - **A. Continue here.** You, the current model, do the loop of `car-iterate` yourself in the worktree. There is no handoff and no review step. It costs the most tokens.
 - **B. Sonnet, medium effort.** A Claude Code session in an Orca tab: `claude --model sonnet --effort medium`. Use a wrapper file as below, with this command instead of `opencode run`.
 - **C. DeepSeek v4.1 flash.** The cheapest. The user wants maximum effort, but `opencode run` has no effort setting for this model (see **Notes** in `AGENTS.md`), so it runs with its default. Tell the user this in the question.
+
+Make a recommendation, not a choice, and give the reason:
+
+- Judge the part soberly, from the spec: how clear its edge is, how much the score sees, how many tries it needs. Do not pick the expensive option out of caution. A part with a clear edge and a score that sees the fault goes to the cheap worker. Take a stronger model only when the fault is one the score does not see, or when a cheap worker already failed on this part.
+- Mark one option as recommended and write one or two lines of why: what in this part decides it, and what it costs the user if you are wrong (a reject round, more tokens).
+- Add a short note to each other option: when it would be the better choice. No long lists, no hedging.
 
 The user can name another model or effort. Use it as written.
 
