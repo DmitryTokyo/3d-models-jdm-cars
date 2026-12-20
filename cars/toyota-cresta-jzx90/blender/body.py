@@ -49,10 +49,10 @@ PLAN_BLUR = .05     # blur of the plan outline across heights, in meters
 TAIL_BLUR = .10     # the same at the tail: wider than the row step, or the rows show as waves
 # Below these heights (nose, tail) the plan keeps one shape: the bumper lip recedes in the side
 # outline, but a plan that changes with height there folds the lower corner.
-PLAN_LOW = (.20, .42)   # nose lower than the lip wave: a higher value kinked the plan above the lip
+PLAN_LOW = (.20, .38)   # nose below the lip wave and tail below the first face row: higher values kinked the plan above them
 BUMPER_R, BUMPER_TO = .08, (110, 190)   # radius of the lower front corners; it fades out over the arch
 SILL_R = .06        # radius of the lower corners behind the front arch
-TAIL_R = .03        # radius of the lower corners of the rear bumper
+TAIL_R = .02        # radius of the lower corners of the rear bumper: 3 cm lifted the face edge at the corner and rippled it
 NOSE_ROUND, TAIL_SQUARE = (NOSE_LAST, 60), (840, 900)   # where the corner radius grows and fades
 CABIN_FROM, CABIN_TO = 350, 825
 SUBDIV = 3          # subdivision level of the exported shell

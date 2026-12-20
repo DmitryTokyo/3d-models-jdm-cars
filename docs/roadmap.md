@@ -14,7 +14,7 @@
 
 - [#2](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/2) Убрать вертикальные светлые полосы на заднем крыле. — не дефект, отражения студии
 - [#3](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/3) Убрать ямку 5 мм за нижней кромкой носа. — сделано
-- [#5](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/5) Убрать рябь у нижнего края заднего бампера.
+- [#5](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/5) Убрать рябь у нижнего края заднего бампера. — сделано
 - [#6](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/6) Убрать волну кромки у углов носа.
 
 Этап закрыт, когда блики на кузове идут ровными полосами со всех видов.
