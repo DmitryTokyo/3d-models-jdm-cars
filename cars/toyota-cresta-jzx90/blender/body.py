@@ -44,12 +44,17 @@ TAIL_BACK, TAIL_LAST, TAIL_POWER = 880, 955, 3.0
 END_STEP = .002     # height step of the outline tables, in meters
 REAR_BLUR = .03     # blur of the rear face profile, in meters
 PLAN_BLUR = .05     # blur of the plan outline across heights, in meters
+TAIL_BLUR = .10     # the same at the tail: wider than the row step, or the rows show as waves
 # Below these heights (nose, tail) the plan keeps one shape: the bumper lip recedes in the side
 # outline, but a plan that changes with height there folds the lower corner.
 PLAN_LOW = (.30, .42)
+BUMPER_R, BUMPER_TO = .08, (110, 190)   # radius of the lower front corners; it fades out over the arch
+SILL_R = .06        # radius of the lower corners behind the front arch
+NOSE_ROUND, TAIL_SQUARE = (NOSE_LAST, 60), (840, 900)   # where the corner radius grows and fades
 CABIN_FROM, CABIN_TO = 350, 825
 SUBDIV = 3          # subdivision level of the exported shell
-FIT_STEPS = 12      # passes that move the cage until the smooth surface meets the outline
+FIT_STEPS = 30      # passes that move the cage until the smooth surface meets the outline
+FIT_SMOOTH = .3     # pull of each correction towards its neighbours near the end faces, per pass
 
 
 def to_x(px):
@@ -229,16 +234,28 @@ def section(px):
     top = top_at(px)
     bottom = min(bottom_at(px), top - .05)
     # Flat crown at both end faces: the grid of the face starts below the crown of the last ring.
-    flatten = max(smoothstep(px, 895, 958), 1 - smoothstep(px, NOSE_LAST, NOSE_LAST + 80))
+    flatten = max(smoothstep(px, 820, 958), 1 - smoothstep(px, NOSE_LAST, NOSE_LAST + 80))
     crown = min(.045 - .036 * flatten, (top - bottom) / 3)
     return top, bottom, crown, top - crown
 
 
+def held(table, px):
+    """The table with the values above and below the end face of station px held at its edges.
+
+    Off the face the outline jumps back to NOSE_BACK (TAIL_BACK); a blur must not mix that in.
+    """
+    top, bottom = section(px)[:2]
+    lo, hi = math.ceil(bottom / END_STEP), math.floor(top / END_STEP)
+    return [table[min(hi, max(lo, i))] for i in range(len(table))]
+
+
 FRONT_END, REAR_END = outline_ends()
 NOSE_PLAN = blurred(FRONT_END, lambda px: min(px, NOSE_LAST - 1))
-TAIL_PLAN = blurred(REAR_END, lambda px: max(px, TAIL_LAST + 1))
+# The plan tip stays 4 px behind the last station. At the trunk lid the outline ends 2 px behind
+# it: a tip there makes the last ring narrow and kinks the lid corner, a tip far behind bulges it.
+TAIL_PLAN = blurred(held(REAR_END, TAIL_LAST), lambda px: max(px, TAIL_LAST + 4), sigma=TAIL_BLUR)
 # The rear face has a ledge under the lamps that falls between the grid rows; blur it.
-REAR_FACE = blurred(REAR_END, lambda px: px, sigma=REAR_BLUR)
+REAR_FACE = blurred(held(REAR_END, TAIL_LAST), lambda px: px, sigma=REAR_BLUR)
 
 
 def crown_y(px, z):
@@ -248,6 +265,17 @@ def crown_y(px, z):
     return edge + crown * math.sqrt(1 - t * t)
 
 
+def corner_radius(px):
+    """Radius of the lower corner of the cross-section: the flank starts this high above the floor.
+
+    The front photo shows round lower corners of the front bumper (BUMPER_R). The sill behind it
+    keeps SILL_R, so the front view shows the round corner. The radius goes to 0 at the tip of the
+    nose, where the plan is round already, and at the tail, so the side outline stays.
+    """
+    r = SILL_R + (BUMPER_R - SILL_R) * (1 - smoothstep(px, *BUMPER_TO))
+    return r * smoothstep(px, *NOSE_ROUND) * (1 - smoothstep(px, *TAIL_SQUARE))
+
+
 def ring(px):
     """Half of one cross-section, from the bottom centre around the side to the top centre.
 
@@ -255,9 +283,15 @@ def ring(px):
     """
     top, bottom, crown, edge = section(px)
     belt = min(.96, edge - .03)
-    base = min(bottom, belt - .05)
+    radius = corner_radius(px)
+    base = min(bottom, belt - .05) + radius
     # The floor has as many points as the crown, so a regular grid can close each end (end_cap).
-    pts = [(bottom, half_width(px, bottom) * .5 * c / (CROWN_ROWS - 1)) for c in range(CROWN_ROWS)]
+    # Its last point lies on the arc of the lower corner; without the arc it is halfway out.
+    pts = [(bottom, half_width(px, bottom) * .5 * c / (CROWN_ROWS - 1)) for c in range(CROWN_ROWS - 1)]
+    lift = radius * (1 - math.sqrt(.5))
+    half = half_width(px, bottom) * .5
+    on_arc = max(half, half_width(px, bottom + lift) - lift)
+    pts.append((bottom + lift, half + (on_arc - half) * min(1, radius / SILL_R)))
     for r in range(SIDE_ROWS + 1):
         y = base + (belt - base) * r / SIDE_ROWS
         pts.append((y, half_width(px, y)))
@@ -347,29 +381,53 @@ def build_cage():
 
 
 def fit_cage(obj, targets):
-    """Move the cage so the limit surface passes through the target points."""
+    """Move the cage so the limit surface passes through the target points.
+
+    Each pass adds the error of every fitted point to its correction (the shift from the start
+    position). Near the end faces the correction is also pulled towards the mean of its
+    neighbours by FIT_SMOOTH, so it makes a smooth field there: a target that the surface cannot
+    meet leaves a small error instead of a fold. Points without a target take the mean of their
+    neighbours. The centre line and the middle of the car are fitted exactly.
+    """
     mesh = obj.data
+    start = [v.co.copy() for v in mesh.vertices]
+    near = [[] for _ in mesh.vertices]
+    for e in mesh.edges:
+        a, b = e.vertices
+        near[a].append(b)
+        near[b].append(a)
+    pull = []
+    for i, want in enumerate(targets):
+        px = start[i].x * SIDE["scale"] + SIDE["cx"]
+        ends = max(1 - smoothstep(px, NOSE_BACK, NOSE_BACK + 40), smoothstep(px, TAIL_BACK - 40, TAIL_BACK))
+        pull.append(1.0 if want is None else 0.0 if abs(want[1]) < 1e-9 else FIT_SMOOTH * ends)
+    shift = [(0.0, 0.0, 0.0)] * len(start)
     for _ in range(FIT_STEPS):
         depsgraph = bpy.context.evaluated_depsgraph_get()
         evaluated = obj.evaluated_get(depsgraph).to_mesh()
-        error = 0.0
-        deltas = []
+        error = centre = 0.0
+        new = []
         for i, want in enumerate(targets):
-            if want is None:
-                deltas.append((0, 0, 0))
-                continue
-            got = evaluated.vertices[i].co
-            d = (want[0] - got[0], want[1] - got[1], want[2] - got[2])
-            deltas.append(d)
-            error = max(error, math.sqrt(d[0] ** 2 + d[1] ** 2 + d[2] ** 2))
+            mean = [sum(shift[j][c] for j in near[i]) / len(near[i]) for c in range(3)]
+            s = [shift[i][c] + (mean[c] - shift[i][c]) * pull[i] for c in range(3)]
+            if want is not None:
+                got = evaluated.vertices[i].co
+                d = (want[0] - got[0], want[1] - got[1], want[2] - got[2])
+                e = math.sqrt(d[0] ** 2 + d[1] ** 2 + d[2] ** 2)
+                error = max(error, e)
+                if abs(want[1]) < 1e-9:
+                    centre = max(centre, e)
+                s = [s[c] + d[c] for c in range(3)]
+            new.append(s)
         obj.evaluated_get(depsgraph).to_mesh_clear()
-        for i, d in enumerate(deltas):
+        shift = new
+        for i, s in enumerate(shift):
             co = mesh.vertices[i].co
-            co.x += d[0]
-            co.y = 0.0 if abs(co.y) < 1e-9 else co.y + d[1]
-            co.z += d[2]
+            co.x = start[i].x + s[0]
+            co.y = 0.0 if abs(start[i].y) < 1e-9 else start[i].y + s[1]
+            co.z = start[i].z + s[2]
         mesh.update()
-        print(f"fit: largest error {error * 1000:.1f} mm")
+        print(f"fit: largest error {error * 1000:.1f} mm, on the centre line {centre * 1000:.1f} mm")
 
 
 def cut_wheel_arches(obj):
