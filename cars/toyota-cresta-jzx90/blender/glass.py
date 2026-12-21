@@ -145,7 +145,7 @@ def wrapped(name, bm, mats, axis, direction, target, lift):
     return obj
 
 
-def panel(name, outline, border, to_3d, axis, direction, target, trim, glass, columns=90, rows=40):
+def panel(name, outline, border, to_3d, axis, direction, target, trim, glass, columns=90, rows=40, across=1):
     """Build a window from a convex outline in a plane and wrap it onto the body.
 
     The window is two objects: a black strip along the outline and a sheet of glass. The
@@ -155,14 +155,21 @@ def panel(name, outline, border, to_3d, axis, direction, target, trim, glass, co
     outline: points (a, b) in the plane; border: width of the strip in plane units;
     to_3d(a, b) gives the Blender position of a plane point outside the body;
     axis: "Y" for the flanks, "Z" for the top; direction: the sign of the cast along the axis.
+    across: rows of the strip across its width. 1 is a flat strip between its edges; the top
+    panels need more, as the strip spans the rounded A-pillar and a flat strip there cut through
+    the glass along the pillar.
     """
     outer = resample(outline, 200)
     inner = inset(outer, border)
-    bm = bmesh.new()
-    rings = [[bm.verts.new(to_3d(p.x, p.y)) for p in loop] for loop in (outer, inner)]
     n = len(outer)
-    for i in range(n):
-        bm.faces.new((rings[0][i], rings[0][(i + 1) % n], rings[1][(i + 1) % n], rings[1][i]))
+    loops = [[outer[i] * (1 - j / across) + inner[i] * (j / across) for i in range(n)]
+             for j in range(across + 1)]
+    bm = bmesh.new()
+    rings = [[bm.verts.new(to_3d(p.x, p.y)) for p in loop] for loop in loops]
+    for j in range(across):
+        for i in range(n):
+            bm.faces.new((rings[j][i], rings[j][(i + 1) % n],
+                          rings[j + 1][(i + 1) % n], rings[j + 1][i]))
     strip = wrapped(f"{name}_seal", bm, [trim], axis, direction, target, LIFT + .0008)
 
     sheet = [(p.x, p.y) for p in inset(outer, border / 2)]
@@ -271,8 +278,8 @@ def add_windows(body, car):
     def top_point(x, z):
         px = x * scale + car.SIDE["cx"]
         return car.blender_co(x, car.crown_y(px, z) + START, z)
-    objects += panel("windscreen", screen, TOP_BORDER, top_point, "Z", -1, body, trim, glass)
-    objects += panel("rear_glass", back, TOP_BORDER, top_point, "Z", -1, body, trim, glass)
+    objects += panel("windscreen", screen, TOP_BORDER, top_point, "Z", -1, body, trim, glass, across=4)
+    objects += panel("rear_glass", back, TOP_BORDER, top_point, "Z", -1, body, trim, glass, across=4)
     return objects
 
 

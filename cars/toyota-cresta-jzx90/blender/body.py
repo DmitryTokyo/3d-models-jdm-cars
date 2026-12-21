@@ -266,6 +266,18 @@ def stations():
 
 SIDE_ROWS, UPPER_ROWS, CROWN_ROWS = 10, 4, 5
 
+PILLAR_REACH = .10  # m: from the edge inwards the pillar curve joins the crown ellipse
+PILLAR_START = .07  # m: the curve starts this far below the edge, on the flank
+PILLAR_TAIL = (.15, .23, .36)   # m: distance from the edge of the last crown rows, on the crown ellipse
+PILLAR_HANDLE = (.5, .4)  # shares of the chord that are the handles of the Bezier, at the start and at the end
+PILLAR_SPAN = (300, 340, 480, 540)     # the columns where the pillar crown fades in and out
+PILLAR_WEIGHT = 1.13   # sampling density of the Bezier against the flank below it
+
+
+def pillar_mix(px):
+    return smoothstep(px, *PILLAR_SPAN[:2]) * (1 - smoothstep(px, *PILLAR_SPAN[2:]))
+
+
 
 def section(px):
     """Top, bottom, crown height and top corner height of one cross-section."""
@@ -357,28 +369,135 @@ def ring_section(px):
     return top, bottom, crown, top - crown
 
 
-PILLAR_TAU = .06    # along the A-pillar the crown rises like 1 - exp(-u / tau): it leaves the edge at the slope of the flank
-PILLAR_SPAN = (300, 340, 480, 540)     # the columns where the pillar crown fades in and out
+def pillar_curve(px):
+    """Bezier of the pillar section: points (d, h), d inwards from the flank at the edge, h above the edge.
+
+    It starts at the belt row on the tilt of the flank, ends on the crown ellipse at PILLAR_REACH
+    with the slope of the ellipse, so the turn from the flank to the roof spreads over a wide arc.
+    The edge and the crown stay where they are; only the upper flank leans in.
+    """
+    _, _, crown, edge = section(px)
+    w = half_width(px, edge)
+    # The curve starts PILLAR_START below the edge, but never below the belt row: near the cowl the
+    # edge is low, so the start is held a little above the belt row (smooth max, 1 cm blend).  Where
+    # the edge is below 1.17 m the start also moves up (to 3.6 cm below the edge), or the turn would
+    # lean the flank inside its design width in the rows up to 1.10 m near the cowl.
+    low_edge = 1 - smoothstep(edge, 1.12, 1.17)
+    gap = .036 + (PILLAR_START - .036) * (1 - low_edge)
+    low, high = min(.96, edge - .03) + .002, edge - gap
+    belt = .5 * (low + high + math.hypot(high - low, .01))
+    dw = half_width(px, belt) - half_width(px, belt + .02)    # inward lean per 2 cm of height
+    v0 = (dw, .02)
+    n0 = math.hypot(*v0)
+    v0 = (v0[0] / n0, v0[1] / n0)
+    reach = PILLAR_REACH
+    t = 1 - reach / w
+    h1 = crown * math.sqrt(1 - t * t)
+    slope = crown * t / math.sqrt(1 - t * t) / w          # dh / dd of the ellipse
+    v1 = (1 / math.hypot(1, slope), slope / math.hypot(1, slope))
+    p0, p3 = (w - half_width(px, belt), belt - edge), (reach, h1)
+    chord = math.hypot(p3[0] - p0[0], p3[1] - p0[1])
+    l0, l1 = chord * PILLAR_HANDLE[0], chord * PILLAR_HANDLE[1]
+    p1 = (p0[0] + v0[0] * l0, p0[1] + v0[1] * l0)
+    p2 = (p3[0] - v1[0] * l1, p3[1] - v1[1] * l1)
+    out = []
+    for i in range(61):
+        u = i / 60
+        k = [(1 - u) ** 3, 3 * u * (1 - u) ** 2, 3 * u * u * (1 - u), u ** 3]
+        out.append((sum(k[j] * q[0] for j, q in enumerate((p0, p1, p2, p3))),
+                    sum(k[j] * q[1] for j, q in enumerate((p0, p1, p2, p3)))))
+    return out
 
 
-def pillar_mix(px):
-    return smoothstep(px, *PILLAR_SPAN[:2]) * (1 - smoothstep(px, *PILLAR_SPAN[2:]))
+_curves = {}
+
+
+def curve_of(px):
+    key = round(px, 3)
+    if key not in _curves:
+        _curves[key] = pillar_curve(px)
+    return _curves[key]
+
+
+def curve_at(pts, v, axis):
+    """Interpolate the other coordinate of the curve at v of coordinate axis (0 = d, 1 = h)."""
+    o = 1 - axis
+    if v <= pts[0][axis]:
+        return pts[0][o]
+    for a, b in zip(pts, pts[1:]):
+        if v <= b[axis]:
+            f = (v - a[axis]) / ((b[axis] - a[axis]) or 1)
+            return a[o] + (b[o] - a[o]) * f
+    return pts[-1][o]
+
+
+_rows = {}
+
+
+def pillar_rows(px):
+    """The nine rows above the belt row along the pillar, (y, z).
+
+    The first five sample the flank from the belt row to the start of the Bezier and the Bezier
+    itself at equal steps of a weighted length (the Bezier PILLAR_WEIGHT times denser): in the
+    middle of the pillar the flank gets two ~10 cm gaps, the curve start and two ~9 cm gaps on the
+    turn, and near the cowl, where the flank is short, the rows spread over the turn with no tiny
+    gaps and a little less weight on the turn (the turn starts higher there and its rows smooth a
+    tight bend).  Then three rows on the crown ellipse at PILLAR_TAIL (the same row indices as the
+    main crown rows, so the fade blends like rows) and the top centre.
+    """
+    key = round(px, 3)
+    if key in _rows:
+        return _rows[key]
+    _, _, crown, edge = section(px)
+    w = half_width(px, edge)
+    belt = min(.96, edge - .03)
+    cv = curve_of(px)
+    start = edge + cv[0][1]
+    pts = []
+    s = 0.0
+    prev = (belt, half_width(px, belt))
+    pts.append((prev[0], prev[1], s))
+    steps = max(1, int(abs(start - belt) / .002))
+    for i in range(1, steps + 1):
+        y = belt + (start - belt) * i / steps
+        pt = (y, half_width(px, y))
+        s += math.hypot(pt[0] - prev[0], pt[1] - prev[1])
+        pts.append((pt[0], pt[1], s))
+        prev = pt
+    low_edge = 1 - smoothstep(edge, 1.12, 1.17)
+    curve_weight = PILLAR_WEIGHT - .28 * low_edge
+    for d, h in cv[1:]:
+        pt = (edge + h, w - d)
+        s += math.hypot(pt[0] - prev[0], pt[1] - prev[1]) * curve_weight
+        pts.append((pt[0], pt[1], s))
+        prev = pt
+    out = []
+    for i in range(1, 6):
+        want = s * i / 5
+        j = next((n for n in range(1, len(pts)) if pts[n][2] >= want), len(pts) - 1)
+        f = (want - pts[j - 1][2]) / ((pts[j][2] - pts[j - 1][2]) or 1)
+        out.append((pts[j - 1][0] + (pts[j][0] - pts[j - 1][0]) * f,
+                    pts[j - 1][1] + (pts[j][1] - pts[j - 1][1]) * f))
+    for d in PILLAR_TAIL:
+        t = 1 - d / w
+        out.append((edge + crown * math.sqrt(1 - t * t), w - d))
+    out.append((edge + crown, 0.0))
+    _rows[key] = out
+    return out
 
 
 def crown_rise(t, px):
-    """Share of the crown height at t (1 at the edge, 0 at the centre line): the ellipse, or along the pillar a curve with the flank's slope."""
+    """Share of the crown height at t (1 at the edge, 0 at the centre line): the ellipse, or along the pillar the Bezier."""
     ellipse = math.sqrt(1 - t * t)
     k = pillar_mix(px)
     if not k:
         return ellipse
-    u = 1 - t
-    expo = (1 - math.exp(-u / PILLAR_TAU)) / (1 - math.exp(-1 / PILLAR_TAU))
-    return ellipse + (expo - ellipse) * k
-
-
-def crown_t(a, px):
-    """Row a of the crown at the column px as t; the rows crowd toward the edge along the pillar."""
-    return 1 - (a / CROWN_ROWS) ** (1 + pillar_mix(px))
+    _, _, crown, edge = section(px)
+    d = (1 - t) * half_width(px, edge)      # distance from the edge, in meters
+    cv = curve_of(px)
+    if d >= cv[-1][0]:
+        return ellipse
+    return ellipse + (curve_at(cv, d, 0) / crown - ellipse) * k
 
 
 def crown_y(px, z):
@@ -423,13 +542,19 @@ def ring(px):
     for r in range(SIDE_ROWS + 1):
         y = base + (belt - base) * r / SIDE_ROWS
         pts.append((y, width(y)))
+    w_top = width(edge)
+    k = pillar_mix(px)
+    rows = []
     for r in range(1, UPPER_ROWS + 1):
         y = belt + (edge - belt) * r / UPPER_ROWS
-        pts.append((y, width(y)))
-    w_top = width(edge)
+        rows.append((y, width(y)))
     for a in range(1, CROWN_ROWS + 1):
-        t = crown_t(a, px)
-        pts.append((edge + crown * crown_rise(t, px), w_top * t))
+        t = 1 - a / CROWN_ROWS
+        rows.append((edge + crown * math.sqrt(1 - t * t), w_top * t))
+    if k:
+        # Along the pillar the rows sample the flank, the Bezier and the crown ellipse evenly.
+        rows = [(y0 + (y1 - y0) * k, z0 + (z1 - z0) * k) for (y0, z0), (y1, z1) in zip(rows, pillar_rows(px))]
+    pts += rows
     return [(column(px, y), y, z) for y, z in pts]
 
 
