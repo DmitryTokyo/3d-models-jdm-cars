@@ -61,7 +61,10 @@ TAIL_BLEND = 4      # power of (1 - u^2) that fades the blurred width back to th
 BUMPER_R, BUMPER_TO = .08, (110, 190)   # radius of the lower front corners; it fades out over the arch
 SILL_R = .06        # radius of the lower corners behind the front arch
 TAIL_R = .02        # radius of the lower corners of the rear bumper: 3 cm lifted the face edge at the corner and rippled it
-NOSE_ROUND, TAIL_SQUARE = (NOSE_LAST, 60), (840, 900)   # where the corner radius grows and fades
+# Where the corner radius grows and fades. At the nose it starts ahead of NOSE_LAST: the floor
+# drops 5 cm between the first two rings, and a radius that grew from NOSE_LAST left the lowest
+# flank row 3.5 cm low at the second ring, which waved the lower edge at the corners.
+NOSE_ROUND, TAIL_SQUARE = (24, 56), (840, 900)
 CABIN_FROM, CABIN_TO = 350, 825
 SUBDIV = 3          # subdivision level of the exported shell
 FIT_STEPS = 30      # passes that move the cage until the smooth surface meets the outline
@@ -286,6 +289,15 @@ def held(table, px):
 
 FRONT_END, REAR_END = outline_ends()
 NOSE_PLAN = blurred(FRONT_END, lambda px: min(px, NOSE_LAST - 1))
+# The face grid pulls the plan tip out to the side outline by FRONT_END - NOSE_PLAN. Only the centre
+# column takes the full pull, so the sharp lip of the outline made a bump at 0.38 m in the middle of
+# the face. Blur the pull below the bonnet edge; above NOSE_PULL_TO keep it raw, or the top of the
+# face falls 10 mm behind the outline.
+NOSE_PULL_BLUR = .06    # in meters: 4 cm left half of the bump; at 6 cm the lip is 6 mm behind the outline
+NOSE_PULL_TO = (.46, .52)   # heights where the blurred pull fades back to the raw pull
+NOSE_PULL = [f - p for f, p in zip(held(FRONT_END, NOSE_LAST), NOSE_PLAN)]
+NOSE_PULL = [p + (q - p) * (1 - smoothstep(i * END_STEP, *NOSE_PULL_TO)) for i, (p, q) in
+             enumerate(zip(NOSE_PULL, blurred(NOSE_PULL, lambda v: v, sigma=NOSE_PULL_BLUR)))]
 # The rear face has a ledge under the lamps that falls between the grid rows; blur it.
 REAR_FACE = blurred(held(REAR_END, TAIL_LAST), lambda px: px, sigma=REAR_BLUR)
 
@@ -410,8 +422,7 @@ def end_cap(px, front):
     point lies on the plan superellipse of its height, and the centre column follows the side
     outline. Returns a function (c, r) -> (x, y, z) for the inner points.
     """
-    back, plan, outline, power = ((NOSE_BACK, NOSE_PLAN, FRONT_END, NOSE_POWER) if front
-                                  else (TAIL_BACK, TAIL_PLAN, REAR_FACE, TAIL_POWER))
+    back, plan, power = (NOSE_BACK, NOSE_PLAN, NOSE_POWER) if front else (TAIL_BACK, TAIL_PLAN, TAIL_POWER)
     pts = ring(px)
     cols = CROWN_ROWS
 
@@ -422,9 +433,9 @@ def end_cap(px, front):
         tip = table_at(plan, max(y, PLAN_LOW[0 if front else 1]))      # as in plan_share
         u = (1 - k ** power) ** (1 / power)
         col = back + (tip - back) * u
-        # The plan is pulled inside the last ring; the centre line goes out to the outline,
-        # or to the smooth pull table at the tail.
-        pull = table_at(outline, y) - tip if front else table_at(REAR_PULL, y)
+        # The plan is pulled inside the last ring; the centre line goes out to the outline
+        # by the smooth pull table of its end.
+        pull = table_at(NOSE_PULL if front else REAR_PULL, y)
         col += pull * (1 - c / cols) ** 2
         return to_x(col), y, z_edge * c / cols
     return point
