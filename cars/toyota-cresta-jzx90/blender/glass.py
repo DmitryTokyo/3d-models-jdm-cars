@@ -19,15 +19,19 @@ REAR_WINDOW = [[555, 219], [610, 220], [650, 226], [676, 238], [696, 257], [707,
 B_PILLAR = [[533, 221], [555, 219], [551, 290], [521, 290]]
 SCREEN_FROM, SCREEN_TO = 318, 445      # windscreen: from the cowl to the start of the flat roof
 REAR_FROM, REAR_TO = 690, 825          # rear glass: from the end of the roof to the boot lid
-PILLAR = .04                           # the A- and C-pillars show as a strip this wide on the corner
-# The side windows stop this far under the roof edge (the crown edge of the body). On the photo the
-# glass reaches the edge itself, but there the edge of the body is a 4.5 cm rounding: a seal on it
-# lies on the roof. The front window also follows this line up the A-pillar from A_PILLAR_FROM.
+PILLAR = .03                           # the A- and C-pillars show as a strip this wide on the corner
+# The side windows stop this far under the roof edge (the crown edge of the body), on the straight flank:
+# the rolled shoulder starts at the edge, so the glass seal does not climb onto the rounding.
+# The front window follows this line up the A-pillar from A_PILLAR_FROM.
 ROOF_GAP = .014
 A_PILLAR_FROM = 372                    # column where the front edge of the front window meets the line
+# Horizontal shift of the front window's top-left outline against roof_line: the photo A-pillar edge
+# leans forward at the top more than the body edge profile does.
+FRONT_SHIFT = [[372, 9], [380, 5], [387, 3], [397, 0], [533, 0]]
 LIFT = .003                            # glass above the paint, in meters
 START = .05                            # a panel starts this far outside the body before the cast
 SIDE_BORDER, TOP_BORDER = .014, .03    # width of the black strip, in meters
+SCREEN_COWL_SHIFT = .012               # the windscreen side edge moves forward (m) near the cowl, to the photo A-pillar
 # Lower line of the side windows: cubic through the photo beltline (dark seal to paint gradient).
 BELT = (-5.13384663e-07, 9.21583195e-04, -5.77153833e-01, 4.12623711e+02)
 
@@ -36,11 +40,23 @@ def belt_y(px):
     return ((BELT[0] * px + BELT[1]) * px + BELT[2]) * px + BELT[3]
 
 
+def front_shift(px):
+    for (a, da), (b, db) in zip(FRONT_SHIFT, FRONT_SHIFT[1:]):
+        if px <= b:
+            return da + (db - da) * (px - a) / (b - a)
+    return 0.0
+
+
 def belt_points(x0, x1, step=5):
     """Points along the beltline from x0 to x1, both ends included."""
     sign = 1 if x1 >= x0 else -1
     xs = list(range(x0, x1, sign * step)) + [x1]
     return [[x, belt_y(x)] for x in xs]
+
+
+def smoothstep(v, a, b):
+    t = min(1, max(0, (v - a) / (b - a)))
+    return t * t * (3 - 2 * t)
 
 
 def material(name, color, roughness, alpha=1.0, metallic=0.0):
@@ -208,7 +224,7 @@ def top_outlines(car):
         right = []
         for i in range(steps + 1):
             px = px_from + (px_to - px_from) * i / steps
-            right.append((to_x(px), width(px)))
+            right.append((to_x(px) - SCREEN_COWL_SHIFT * (1 - smoothstep(px, 385, 415)), width(px)))
         left = [(x, -z) for x, z in reversed(right)]
         front_edge = [(to_x(px_from) - bow_from * (1 - (2 * k / 20 - 1) ** 2), -right[0][1] + 2 * right[0][1] * k / 20)
                       for k in range(1, 20)]
@@ -247,7 +263,7 @@ def add_windows(body, car):
         return [[px, max(py, roof_line(px))] for px, py in outline]
     top_to = FRONT_WINDOW[5][0]
     front = ([[FRONT_WINDOW[0][0], belt_y(FRONT_WINDOW[0][0])]]
-             + [[px, roof_line(px)] for px in range(A_PILLAR_FROM, top_to, 3)]
+             + [[px + front_shift(px), roof_line(px)] for px in range(A_PILLAR_FROM, top_to, 3)]
              + [[top_to, roof_line(top_to)]]
              + belt_points(FRONT_WINDOW[6][0], FRONT_WINDOW[0][0]))
     rear = under_roof(smooth_run(REAR_WINDOW[:6]) + belt_points(690, 551))

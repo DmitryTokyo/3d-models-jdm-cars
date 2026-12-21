@@ -289,11 +289,11 @@ def stations():
 
 SIDE_ROWS, UPPER_ROWS, CROWN_ROWS = 10, 4, 5
 
-PILLAR_REACH = .10  # m: from the edge inwards the pillar curve joins the crown ellipse
-PILLAR_START = .07  # m: the curve starts this far below the edge, on the flank
-PILLAR_TAIL = (.15, .23, .36)   # m: distance from the edge of the last crown rows, on the crown ellipse
-PILLAR_HANDLE = (.5, .4)  # shares of the chord that are the handles of the Bezier, at the start and at the end
-PILLAR_SPAN = (300, 340, 480, 540)     # the columns where the pillar crown fades in and out
+PILLAR_REACH = .15  # m: from the edge inwards the shoulder curve joins the rolled roof
+PILLAR_START = .0   # m: the curve starts at the edge, tangent to the flank, so the window top stays on the flank
+PILLAR_TAIL = (.20, .30, .46)   # m: distance from the edge of the last crown rows, on the rolled roof
+PILLAR_HANDLE = (.40, .25)  # shares of the chord that are the handles of the Bezier, at the start and at the end
+PILLAR_SPAN = (320, 360, 720, 760)     # the columns where the rolled shoulder fades in and out (side windows)
 PILLAR_WEIGHT = 1.13   # sampling density of the Bezier against the flank below it
 
 
@@ -394,11 +394,30 @@ def ring_section(px):
     return top, bottom, crown, top - crown
 
 
+ROOF_K = 8.5        # power of the rolled roof shoulder: 1 - t**ROOF_K rises from the edge like the flank
+
+
+def crown_h(px, d):
+    """Height of the rolled roof above the edge at distance d inwards from the edge (m)."""
+    _, _, crown, edge = section(px)
+    t = max(0.0, 1 - d / half_width(px, edge))
+    return crown * (1 - t ** ROOF_K)
+
+
+def crown_slope(px, d):
+    """Slope dh/dd of crown_h at distance d inwards from the edge."""
+    _, _, crown, edge = section(px)
+    w = half_width(px, edge)
+    t = max(0.05, 1 - d / w)
+    return crown * ROOF_K / w * t ** (ROOF_K - 1)
+
+
 def pillar_curve(px):
     """Bezier of the pillar section: points (d, h), d inwards from the flank at the edge, h above the edge.
 
-    It starts at the belt row on the tilt of the flank, ends on the crown ellipse at PILLAR_REACH
-    with the slope of the ellipse, so the turn from the flank to the roof spreads over a wide arc.
+    It starts at the belt row on the tilt of the flank (at the edge when PILLAR_START is 0), ends on the
+    rolled roof crown_h at PILLAR_REACH with its slope, so the turn from the flank to the roof spreads
+    over a wide arc and the side window top (ROOF_GAP below the edge) stays on the straight flank.
     The edge and the crown stay where they are; only the upper flank leans in.
     """
     _, _, crown, edge = section(px)
@@ -416,9 +435,8 @@ def pillar_curve(px):
     n0 = math.hypot(*v0)
     v0 = (v0[0] / n0, v0[1] / n0)
     reach = PILLAR_REACH
-    t = 1 - reach / w
-    h1 = crown * math.sqrt(1 - t * t)
-    slope = crown * t / math.sqrt(1 - t * t) / w          # dh / dd of the ellipse
+    h1 = crown_h(px, reach)
+    slope = crown_slope(px, reach)
     v1 = (1 / math.hypot(1, slope), slope / math.hypot(1, slope))
     p0, p3 = (w - half_width(px, belt), belt - edge), (reach, h1)
     chord = math.hypot(p3[0] - p0[0], p3[1] - p0[1])
@@ -467,7 +485,7 @@ def pillar_rows(px):
     middle of the pillar the flank gets two ~10 cm gaps, the curve start and two ~9 cm gaps on the
     turn, and near the cowl, where the flank is short, the rows spread over the turn with no tiny
     gaps and a little less weight on the turn (the turn starts higher there and its rows smooth a
-    tight bend).  Then three rows on the crown ellipse at PILLAR_TAIL (the same row indices as the
+    tight bend).  Then three rows on the rolled roof at PILLAR_TAIL (the same row indices as the
     main crown rows, so the fade blends like rows) and the top centre.
     """
     key = round(px, 3)
@@ -504,25 +522,25 @@ def pillar_rows(px):
         out.append((pts[j - 1][0] + (pts[j][0] - pts[j - 1][0]) * f,
                     pts[j - 1][1] + (pts[j][1] - pts[j - 1][1]) * f))
     for d in PILLAR_TAIL:
-        t = 1 - d / w
-        out.append((edge + crown * math.sqrt(1 - t * t), w - d))
+        out.append((edge + crown_h(px, d), w - d))
     out.append((edge + crown, 0.0))
     _rows[key] = out
     return out
 
 
 def crown_rise(t, px):
-    """Share of the crown height at t (1 at the edge, 0 at the centre line): the ellipse, or along the pillar the Bezier."""
+    """Share of the crown height at t (1 at the edge, 0 at the centre line): the ellipse, or the rolled roof and Bezier."""
     ellipse = math.sqrt(1 - t * t)
     k = pillar_mix(px)
     if not k:
         return ellipse
     _, _, crown, edge = section(px)
     d = (1 - t) * half_width(px, edge)      # distance from the edge, in meters
+    rolled = crown_h(px, d) / crown
     cv = curve_of(px)
     if d >= cv[-1][0]:
-        return ellipse
-    return ellipse + (curve_at(cv, d, 0) / crown - ellipse) * k
+        return rolled
+    return rolled + (curve_at(cv, d, 0) / crown - rolled) * k
 
 
 def crown_y(px, z):

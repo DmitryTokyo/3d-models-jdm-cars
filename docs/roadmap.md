@@ -16,7 +16,7 @@
 - [#3](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/3) Убрать ямку 5 мм за нижней кромкой носа. — сделано
 - [#5](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/5) Убрать рябь у нижнего края заднего бампера. — сделано
 - [#6](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/6) Убрать волну кромки у углов носа. — сделано
-- [#15](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/15) Опустить боковые стёкла под край крыши и дать ширину передним стойкам.
+- [#15](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/15) Опустить боковые стёкла под край крыши и дать ширину передним стойкам. — сделано
 - [#16](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/16) Поднять скошенный верх переда у носа до контура фото. — сделано
 - [#17](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/17) Убрать выступ-полку на передке у носа. — сделано
 
