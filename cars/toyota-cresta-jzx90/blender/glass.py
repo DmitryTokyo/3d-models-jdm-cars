@@ -28,6 +28,19 @@ A_PILLAR_FROM = 372                    # column where the front edge of the fron
 LIFT = .003                            # glass above the paint, in meters
 START = .05                            # a panel starts this far outside the body before the cast
 SIDE_BORDER, TOP_BORDER = .014, .03    # width of the black strip, in meters
+# Lower line of the side windows: cubic through the photo beltline (dark seal to paint gradient).
+BELT = (-5.13384663e-07, 9.21583195e-04, -5.77153833e-01, 4.12623711e+02)
+
+
+def belt_y(px):
+    return ((BELT[0] * px + BELT[1]) * px + BELT[2]) * px + BELT[3]
+
+
+def belt_points(x0, x1, step=5):
+    """Points along the beltline from x0 to x1, both ends included."""
+    sign = 1 if x1 >= x0 else -1
+    xs = list(range(x0, x1, sign * step)) + [x1]
+    return [[x, belt_y(x)] for x in xs]
 
 
 def material(name, color, roughness, alpha=1.0, metallic=0.0):
@@ -233,10 +246,12 @@ def add_windows(body, car):
     def under_roof(outline):
         return [[px, max(py, roof_line(px))] for px, py in outline]
     top_to = FRONT_WINDOW[5][0]
-    front = ([FRONT_WINDOW[0]] + [[px, roof_line(px)] for px in range(A_PILLAR_FROM, top_to, 3)]
-             + [[top_to, roof_line(top_to)], FRONT_WINDOW[6]])
-    rear = under_roof(smooth_run(REAR_WINDOW[:6]) + REAR_WINDOW[6:])
-    b_pillar = under_roof(B_PILLAR)
+    front = ([[FRONT_WINDOW[0][0], belt_y(FRONT_WINDOW[0][0])]]
+             + [[px, roof_line(px)] for px in range(A_PILLAR_FROM, top_to, 3)]
+             + [[top_to, roof_line(top_to)]]
+             + belt_points(FRONT_WINDOW[6][0], FRONT_WINDOW[0][0]))
+    rear = under_roof(smooth_run(REAR_WINDOW[:6]) + belt_points(690, 551))
+    b_pillar = under_roof(B_PILLAR[:2] + belt_points(551, 521))
     side_border = SIDE_BORDER * scale
     side_dark = [inset(resample(p, 160), side_border / 2) for p in (front, rear)]
     side_dark = [[(v.x, v.y) for v in p] for p in side_dark]
