@@ -17,6 +17,7 @@
 - [#5](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/5) Убрать рябь у нижнего края заднего бампера. — сделано
 - [#6](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/6) Убрать волну кромки у углов носа. — сделано
 - [#15](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/15) Опустить боковые стёкла под край крыши и дать ширину передним стойкам.
+- [#16](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/16) Поднять скошенный верх переда у носа до контура фото.
 
 Этап закрыт, когда блики на кузове идут ровными полосами со всех видов.
 
