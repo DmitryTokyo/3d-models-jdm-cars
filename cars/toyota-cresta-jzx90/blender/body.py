@@ -357,11 +357,35 @@ def ring_section(px):
     return top, bottom, crown, top - crown
 
 
+PILLAR_TAU = .06    # along the A-pillar the crown rises like 1 - exp(-u / tau): it leaves the edge at the slope of the flank
+PILLAR_SPAN = (300, 340, 480, 540)     # the columns where the pillar crown fades in and out
+
+
+def pillar_mix(px):
+    return smoothstep(px, *PILLAR_SPAN[:2]) * (1 - smoothstep(px, *PILLAR_SPAN[2:]))
+
+
+def crown_rise(t, px):
+    """Share of the crown height at t (1 at the edge, 0 at the centre line): the ellipse, or along the pillar a curve with the flank's slope."""
+    ellipse = math.sqrt(1 - t * t)
+    k = pillar_mix(px)
+    if not k:
+        return ellipse
+    u = 1 - t
+    expo = (1 - math.exp(-u / PILLAR_TAU)) / (1 - math.exp(-1 / PILLAR_TAU))
+    return ellipse + (expo - ellipse) * k
+
+
+def crown_t(a, px):
+    """Row a of the crown at the column px as t; the rows crowd toward the edge along the pillar."""
+    return 1 - (a / CROWN_ROWS) ** (1 + pillar_mix(px))
+
+
 def crown_y(px, z):
     """Height of the crowned top at the side-photo column px and the distance z from the centre."""
     _, _, crown, edge = section(px)
     t = min(1, abs(z) / half_width(px, edge))
-    return edge + crown * math.sqrt(1 - t * t)
+    return edge + crown * crown_rise(t, px)
 
 
 def corner_radius(px):
@@ -404,8 +428,8 @@ def ring(px):
         pts.append((y, width(y)))
     w_top = width(edge)
     for a in range(1, CROWN_ROWS + 1):
-        t = 1 - a / CROWN_ROWS
-        pts.append((edge + crown * math.sqrt(1 - t * t), w_top * t))
+        t = crown_t(a, px)
+        pts.append((edge + crown * crown_rise(t, px), w_top * t))
     return [(column(px, y), y, z) for y, z in pts]
 
 
