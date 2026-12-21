@@ -19,7 +19,12 @@ REAR_WINDOW = [[555, 219], [610, 220], [650, 226], [676, 238], [696, 257], [707,
 B_PILLAR = [[533, 221], [555, 219], [551, 290], [521, 290]]
 SCREEN_FROM, SCREEN_TO = 318, 445      # windscreen: from the cowl to the start of the flat roof
 REAR_FROM, REAR_TO = 690, 825          # rear glass: from the end of the roof to the boot lid
-PILLAR = .035                          # the A- and C-pillars show as a strip this wide on the corner
+PILLAR = .04                           # the A- and C-pillars show as a strip this wide on the corner
+# The side windows stop this far under the roof edge (the crown edge of the body). On the photo the
+# glass reaches the edge itself, but there the edge of the body is a 4.5 cm rounding: a seal on it
+# lies on the roof. The front window also follows this line up the A-pillar from A_PILLAR_FROM.
+ROOF_GAP = .014
+A_PILLAR_FROM = 372                    # column where the front edge of the front window meets the line
 LIFT = .003                            # glass above the paint, in meters
 START = .05                            # a panel starts this far outside the body before the cast
 SIDE_BORDER, TOP_BORDER = .014, .03    # width of the black strip, in meters
@@ -214,9 +219,17 @@ def add_windows(body, car):
     cabin_index = len(body.data.materials) - 1
     to_x, to_y, scale = car.to_x, car.to_y, car.SIDE["scale"]
 
-    # Side windows and the B-pillar, in side-photo pixels.
-    front = smooth_run(FRONT_WINDOW[:6]) + [FRONT_WINDOW[6]]
-    rear = smooth_run(REAR_WINDOW[:6]) + REAR_WINDOW[6:]
+    # Side windows and the B-pillar, in side-photo pixels, kept under the roof edge.
+    def roof_line(px):
+        return car.SIDE["ground"] - (car.section(px)[3] - ROOF_GAP) * scale
+
+    def under_roof(outline):
+        return [[px, max(py, roof_line(px))] for px, py in outline]
+    top_to = FRONT_WINDOW[5][0]
+    front = ([FRONT_WINDOW[0]] + [[px, roof_line(px)] for px in range(A_PILLAR_FROM, top_to, 3)]
+             + [[top_to, roof_line(top_to)], FRONT_WINDOW[6]])
+    rear = under_roof(smooth_run(REAR_WINDOW[:6]) + REAR_WINDOW[6:])
+    b_pillar = under_roof(B_PILLAR)
     side_border = SIDE_BORDER * scale
     side_dark = [inset(resample(p, 160), side_border / 2) for p in (front, rear)]
     side_dark = [[(v.x, v.y) for v in p] for p in side_dark]
@@ -252,7 +265,7 @@ def add_windows(body, car):
         for name, outline in (("front_window", front), ("rear_window", rear)):
             objects += panel(f"{name}_{'right' if side > 0 else 'left'}", outline, side_border,
                              side_point, "Y", side, body, trim, glass)
-        objects += panel(f"b_pillar_{'right' if side > 0 else 'left'}", B_PILLAR, 1, side_point, "Y",
+        objects += panel(f"b_pillar_{'right' if side > 0 else 'left'}", b_pillar, 1, side_point, "Y",
                          side, body, trim, None)
 
     def top_point(x, z):
