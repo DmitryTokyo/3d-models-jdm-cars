@@ -126,9 +126,15 @@ def photo_mask(img, model, margin):
 
 
 def model_mask(rgba):
+    """Silhouette of the model: every part, because the wheels are separate from the body."""
     alpha = rgba[..., 3] if rgba.shape[2] == 4 else np.full((H, W), 255, np.uint8)
     mask = np.where(alpha > 128, 255, 0).astype(np.uint8)
-    return fill_holes(largest(mask))
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
+    keep = np.zeros_like(mask)
+    for i in range(1, n):
+        if stats[i, cv2.CC_STAT_AREA] >= 500:
+            keep[labels == i] = 255
+    return fill_holes(keep)
 
 
 def edge_distances(a, b):
