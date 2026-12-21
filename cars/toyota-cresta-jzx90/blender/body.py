@@ -30,7 +30,8 @@ SIDE = {"cx": 503, "ground": 484, "scale": 199}
 # The nose top (columns 30-290) follows the photo edge: the bumper corner at 30-36, the steep front
 # of the headlight at 36-44, then the hood line. The edge is measured on the photo with subpixel
 # precision; the hood part is smoothed (sigma 6 px) so the rings do not ripple along the bonnet.
-# Values at 37-39 compensate the smooth surface between the rings at 37 and 38.5.
+# The corner itself is rounded by top_at (a 5 px blur in front of the bonnet), so the top does not
+# repeat the sharp step of the photo: a lip over a recessed wall would stand out as a shelf.
 TOP = [[30, 373.1], [32, 372.0], [34, 370.7], [36, 370.0], [37, 368.0], [38, 357.0], [39, 352.0],
        [40, 348.7], [41, 346.5], [42, 344.3], [43, 341.9], [44, 340.1], [46, 338.4], [48, 336.9],
        [50, 335.5], [52, 334.6], [56, 332.6], [60, 330.8], [66, 328.4], [72, 326.4], [78, 324.6],
@@ -145,7 +146,8 @@ CABIN = clamped_spline([p for p in TOP if CABIN_FROM <= p[0] <= CABIN_TO])
 
 def bonnet_blur(px, sigma=22):
     total = weight = 0.0
-    for d in range(-3 * sigma, 3 * sigma + 1):
+    r = round(3 * sigma)
+    for d in range(-r, r + 1):
         w = math.exp(-d * d / (2 * sigma * sigma))
         total += lerp(TOP, px + d) * w
         weight += w
@@ -166,6 +168,14 @@ def top_at(px):
     # The nose corner (columns 30-50) is a sharp step in the photo outline: the bonnet blur
     # rounds it off by 10-20 px. Fade the blur out in front of the bonnet so the top follows TOP.
     k *= smoothstep(px, 60, 150)
+    # The bumper lip and the wall above it make a sharp step in the photo outline (columns 36-44):
+    # followed exactly, they become a protruding shelf with a crease above it. Blur the outline by
+    # 5 px in front of the bonnet so the lip rolls smoothly into the hood. The cost is the side
+    # contour at the corner: up to 7 px above the photo edge (columns 33-37) and 3-4 px below it
+    # (columns 39-45), against 15 px before the nose was raised to the photo.
+    nose = 1 - smoothstep(px, 50, 70)
+    if nose:
+        raw += (bonnet_blur(px, 5) - raw) * nose
     return to_y(raw + (bonnet_blur(px) - raw) * k)
 
 
@@ -274,9 +284,6 @@ def stations():
         t = i / n
         s = t - math.sin(2 * math.pi * t) * .09        # a little denser at both ends
         out.append(NOSE_LAST + (TAIL_LAST - NOSE_LAST) * s)
-    # The nose top turns sharply between columns 36 and 44 (the front of the headlight and the hood
-    # edge): two more rings at columns 37 and 38.5 keep the smooth surface within 1 px of that corner.
-    out[1:1] = [37.0, 38.5]
     return out
 
 
@@ -299,9 +306,11 @@ def section(px):
     """Top, bottom, crown height and top corner height of one cross-section."""
     top = top_at(px)
     bottom = min(bottom_at(px), top - .05)
-    # Flat crown at both end faces: the grid of the face starts below the crown of the last ring.
+    # Flat crown at the tail and a lower one at the nose: the grid of the face starts below the crown
+    # of the last ring. At the nose a flat crown (9 mm) made the top a flat shelf across the bumper
+    # width; 25 mm keeps the nose top rounded, so the front face meets the hood as a smooth roll.
     flatten = max(smoothstep(px, 820, 958), 1 - smoothstep(px, NOSE_LAST, NOSE_LAST + 80))
-    crown = min(.045 - .036 * flatten, (top - bottom) / 3)
+    crown = min(.045 - .020 * flatten, (top - bottom) / 3)
     return top, bottom, crown, top - crown
 
 
