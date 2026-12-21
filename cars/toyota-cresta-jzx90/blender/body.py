@@ -25,12 +25,22 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BUILD = os.path.join(HERE, "build")
 
 # Outlines in pixels of the side photo side/cresta-9-side.png (the car faces left).
-# The same numbers are in ../threejs/main.js.
+# The Three.js model has the same numbers in ../threejs/main.js.
 SIDE = {"cx": 503, "ground": 484, "scale": 199}
-TOP = [[30, 372], [34, 365], [41, 361], [43, 343], [53, 335], [90, 324], [150, 311], [220, 301], [300, 292],
-       [318, 287], [350, 268], [390, 242], [420, 228], [445, 220], [500, 214], [560, 211], [620, 212], [670, 216],
-       [697, 221], [720, 233], [760, 251], [800, 265], [825, 273], [880, 276], [940, 281], [955, 285], [963, 305],
-       [966, 345], [975, 354], [976, 385]]
+# The nose top (columns 30-290) follows the photo edge: the bumper corner at 30-36, the steep front
+# of the headlight at 36-44, then the hood line. The edge is measured on the photo with subpixel
+# precision; the hood part is smoothed (sigma 6 px) so the rings do not ripple along the bonnet.
+# Values at 37-39 compensate the smooth surface between the rings at 37 and 38.5.
+TOP = [[30, 373.1], [32, 372.0], [34, 370.7], [36, 370.0], [37, 368.0], [38, 357.0], [39, 352.0],
+       [40, 348.7], [41, 346.5], [42, 344.3], [43, 341.9], [44, 340.1], [46, 338.4], [48, 336.9],
+       [50, 335.5], [52, 334.6], [56, 332.6], [60, 330.8], [66, 328.4], [72, 326.4], [78, 324.6],
+       [84, 322.8], [90, 321.1], [96, 319.6], [102, 318.2], [108, 316.8], [114, 315.5], [120, 314.3],
+       [126, 313.1], [132, 311.9], [138, 310.8], [144, 309.8], [150, 308.8], [156, 307.8], [162, 306.8],
+       [168, 305.9], [174, 305.1], [180, 304.2], [190, 302.9], [200, 301.6], [210, 300.3], [220, 299.1],
+       [230, 297.9], [240, 296.9], [250, 295.8], [260, 294.6], [270, 293.4], [280, 292.2], [290, 290.5],
+       [300, 289.4], [318, 287], [350, 268], [390, 242], [420, 228], [445, 220], [500, 214], [560, 211],
+       [620, 212], [670, 216], [697, 221], [720, 233], [760, 251], [800, 265], [825, 273], [880, 276],
+       [940, 281], [955, 285], [963, 305], [966, 345], [975, 354], [976, 385]]
 # The corner at column 40 is rounded on a 10 px fillet (columns 38, 41, 44, 46): the sharp corner
 # made the smooth floor overshoot and sag behind the lower lip of the nose.
 BOTTOM = [[30, 415], [38, 435.7], [41, 439.4], [44, 441.0], [46, 441.4], [115, 446], [265, 444], [682, 445],
@@ -153,6 +163,9 @@ def top_at(px):
         return to_y(CABIN(px))
     raw = lerp(TOP, px)
     k = min(1, max(0, (340 - px) / 40))
+    # The nose corner (columns 30-50) is a sharp step in the photo outline: the bonnet blur
+    # rounds it off by 10-20 px. Fade the blur out in front of the bonnet so the top follows TOP.
+    k *= smoothstep(px, 60, 150)
     return to_y(raw + (bonnet_blur(px) - raw) * k)
 
 
@@ -261,6 +274,9 @@ def stations():
         t = i / n
         s = t - math.sin(2 * math.pi * t) * .09        # a little denser at both ends
         out.append(NOSE_LAST + (TAIL_LAST - NOSE_LAST) * s)
+    # The nose top turns sharply between columns 36 and 44 (the front of the headlight and the hood
+    # edge): two more rings at columns 37 and 38.5 keep the smooth surface within 1 px of that corner.
+    out[1:1] = [37.0, 38.5]
     return out
 
 
