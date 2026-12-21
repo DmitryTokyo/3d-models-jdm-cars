@@ -20,6 +20,7 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import glass  # noqa: E402
+import seams  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BUILD = os.path.join(HERE, "build")
@@ -795,13 +796,14 @@ def main():
         obj.data.materials.pop(index=list(obj.data.materials).index(None))
     bpy.ops.object.shade_smooth_by_angle(angle=math.radians(35))
     panels = glass.add_windows(obj, sys.modules[__name__])
+    lines = seams.add_seams(obj, sys.modules[__name__])
 
     os.makedirs(BUILD, exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(BUILD, "body.blend"))
     bpy.ops.object.select_all(action="DESELECT")
     obj.select_set(True)
     cage.select_set(True)
-    for panel in panels:
+    for panel in panels + lines:
         panel.select_set(True)
     bpy.ops.export_scene.gltf(filepath=os.path.join(BUILD, "body.glb"), export_format="GLB",
                               use_selection=True, export_apply=True)

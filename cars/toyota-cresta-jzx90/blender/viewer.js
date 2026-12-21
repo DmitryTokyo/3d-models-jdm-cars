@@ -34,7 +34,26 @@ const cabin = new THREE.MeshStandardMaterial({ color: 0x0b0c0e, roughness: .85, 
 const trim = new THREE.MeshStandardMaterial({ color: 0x060708, roughness: .8, envMapIntensity: .15, side: THREE.DoubleSide });
 const glass = new THREE.MeshPhysicalMaterial({ color: 0x1a2428, roughness: .02, metalness: 0, transparent: true,
   opacity: .5, envMapIntensity: .55, side: THREE.DoubleSide, depthWrite: false });
-const MATERIALS = { paint, interior: cabin, trim, glass };
+// Shut lines: dark ribbons with the same soft-edge fade as gapRibbon in ../threejs/hood.js.
+const seam = (() => {
+  const fade = document.createElement('canvas');
+  fade.width = 64; fade.height = 1;
+  const g = fade.getContext('2d');
+  const shade = g.createLinearGradient(0, 0, 64, 0);
+  const a = (1 - .45) / 2;
+  shade.addColorStop(0, 'rgb(0,0,0)');
+  shade.addColorStop(a * .4, 'rgb(40,40,40)');
+  shade.addColorStop(a, 'rgb(150,150,150)');
+  shade.addColorStop(a + .02, 'rgb(255,255,255)');
+  shade.addColorStop(1 - a - .02, 'rgb(255,255,255)');
+  shade.addColorStop(1 - a, 'rgb(150,150,150)');
+  shade.addColorStop(1 - a * .4, 'rgb(40,40,40)');
+  shade.addColorStop(1, 'rgb(0,0,0)');
+  g.fillStyle = shade; g.fillRect(0, 0, 64, 1);
+  return new THREE.MeshBasicMaterial({ color: 0x010202, alphaMap: new THREE.CanvasTexture(fade), transparent: true,
+    depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
+})();
+const MATERIALS = { paint, interior: cabin, trim, glass, seam };
 const pick = m => MATERIALS[m?.name?.replace(/\.\d+$/, '')] ?? paint;
 const wireMat = new THREE.MeshBasicMaterial({ color: 0x1f6fd1, wireframe: true });
 const rubber = new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: .85 });
@@ -118,11 +137,11 @@ if (params.get('wire') === '1') document.getElementById('wire').checked = true;
 
 function applyOpacity() {
   const over = !photo.hidden;
-  for (const m of [paint, rubber, rim, wireMat, cabin, trim, glass]) {
+  for (const m of [paint, rubber, rim, wireMat, cabin, trim, glass, seam]) {
     m.userData.opacity ??= m.opacity;
-    m.transparent = over || m === glass;
+    m.transparent = over || m === glass || m === seam;
     m.opacity = m.userData.opacity * (over ? opacity.value / 100 : 1);
-    m.depthWrite = !over && m !== glass;
+    m.depthWrite = !over && m !== glass && m !== seam;
   }
   floor.visible = !VIEWS[view];
 }
