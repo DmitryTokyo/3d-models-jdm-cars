@@ -1,10 +1,13 @@
 ---
 name: car-iterate
-description: Worker loop for one part of a car model, by a spec from car-plan. Started by the planner.
+description: Worker loop for one part of a car model, by a spec from car-plan. Without a spec, run car-plan.
 disable-model-invocation: true
 ---
 
 # Car iterate
+
+The planner of `car-plan` starts this loop with a spec path. A call with no spec path starts a task: follow
+[`../car-plan/SKILL.md`](../car-plan/SKILL.md) from step 1. It sizes the part and asks the user who works.
 
 You are the worker. The spec tells you the part, the files, the commands, and the target. The score tells you if a change is better. Trust the score, not your own view of the code.
 
@@ -50,4 +53,4 @@ Write a summary at the end of the log:
 
 Then end the session. The planner reviews the result.
 
-_Last modified: 2026-12-20_
+_Last modified: 2026-12-21_

@@ -1,11 +1,11 @@
 ---
 name: car-plan
-description: Plan one part of a car model for a cheap worker model, ask the user who works, launch the worker, and accept or reject its result. Use when the user asks to build or improve a part of a car model, or to make the car work cheaper.
+description: Plan one part of a car model, size it and ask the user who works (this model, Sonnet or DeepSeek), launch the worker, and accept or reject its result. Use when the user asks to build or improve a part of a car model, or to make the car work cheaper.
 ---
 
 # Car plan
 
-You are the planner. A cheap worker model does the edits in a loop. You spend tokens only on three things: the spec, the reference masks, and the review. Read only the tail of the worker log and terminal, not the full history.
+You are the planner. A worker does the edits in a loop: you, Sonnet or DeepSeek, as the user chooses. You spend tokens only on three things: the spec, the reference masks, and the review. Read only the tail of the worker log and terminal, not the full history.
 
 The loop of the worker is in [`../car-iterate/SKILL.md`](../car-iterate/SKILL.md). Read it once, so that your spec gives the worker all its inputs.
 
@@ -14,6 +14,33 @@ The loop of the worker is in [`../car-iterate/SKILL.md`](../car-iterate/SKILL.md
 Pick one part with a clear edge on the photos: the nose, the tail, a wheel arch, a window line. A part is too big if the worker needs more than about 40 tries. Split a big request into parts and run them one by one.
 
 Name the task `<slug>-<part>`, for example `toyota-cresta-jzx90-nose`. Make the folder `.ai/tasks/<task>/`.
+
+### Size the part and ask who works
+
+Ask before any worktree, mask, spec or edit. Ask for each part, every time. A call of `/car-iterate` is not an answer.
+A model that the user named in words is an answer: then do not ask.
+
+Read the code of the part and look at the fault on the page. Then size the part:
+
+- **Small**: one constant or one function, about 10 tries or less.
+- **Medium**: a few functions, about 10 to 25 tries.
+- **Large**: more than 25 tries. Split it into parts (see above) and size each part.
+
+Ask with a question tool, or in a plain message. Give the context in the question: the part, the fault, the size and
+its reason in one line. Offer these options:
+
+- **A. Continue here.** You, the current model, do the loop of `car-iterate` yourself in the worktree. There is no handoff and no review step. It costs the most tokens per try.
+- **B. Sonnet, medium effort.** A Claude Code session in an Orca tab: `claude --model sonnet --effort medium`. Use a wrapper file as below, with this command instead of `opencode run`.
+- **C. DeepSeek v4.1 flash, maximum reasoning.** The cheapest per try. Run it with the variant `max`: `-m 'opencode-go/deepseek-v4.1-flash#max'` (see **Notes** in `AGENTS.md`).
+
+Make a recommendation, not a choice, and give the reason:
+
+- Start from the size. A small part costs less with A: a handoff adds a full spec and a review round, more than the few tries cost here.
+- For a medium or large part, judge from the fault: how clear its edge is, how much a score can see. Do not pick the expensive option out of caution. A part with a clear edge and a score that sees the fault goes to C. Take B only when the fault is one the score does not see, or when a cheap worker already failed on this part.
+- Mark one option as recommended and write one or two lines of why: what in this part decides it, and what it costs the user if you are wrong (a reject round, more tokens).
+- Add a short note to each other option: when it would be the better choice. No long lists, no hedging.
+
+The user can name another model or effort. Use it as written. Continue with step 2 after the answer.
 
 ## 2. Make the worktree and the tab
 
@@ -63,23 +90,9 @@ Write `.ai/tasks/<task>/spec.md` with these sections:
 
 The spec is complete when the worker can run the loop with no question. Check that each command in it runs as written.
 
-## 5. Ask who works, then launch
+## 5. Launch
 
-Before you start any other agent or subagent, and before you do the edits yourself, ask the user who works. This covers every worker you talk to again and again and whose result you accept. Ask once for each part. The user may have named the worker already in this request: then do not ask.
-
-Ask with a question tool, or in a plain message. Give the context in the question: the part, the spec in two lines, the number of tries. Offer these options:
-
-- **A. Continue here.** You, the current model, do the loop of `car-iterate` yourself in the worktree. There is no handoff and no review step. It costs the most tokens.
-- **B. Sonnet, medium effort.** A Claude Code session in an Orca tab: `claude --model sonnet --effort medium`. Use a wrapper file as below, with this command instead of `opencode run`.
-- **C. DeepSeek v4.1 flash, maximum reasoning.** The cheapest. Run it with the variant `max`: `-m 'opencode-go/deepseek-v4.1-flash#max'` (see **Notes** in `AGENTS.md`).
-
-Make a recommendation, not a choice, and give the reason:
-
-- Judge the part soberly, from the spec: how clear its edge is, how much the score sees, how many tries it needs. Do not pick the expensive option out of caution. A part with a clear edge and a score that sees the fault goes to the cheap worker. Take a stronger model only when the fault is one the score does not see, or when a cheap worker already failed on this part.
-- Mark one option as recommended and write one or two lines of why: what in this part decides it, and what it costs the user if you are wrong (a reject round, more tokens).
-- Add a short note to each other option: when it would be the better choice. No long lists, no hedging.
-
-The user can name another model or effort. Use it as written.
+Launch the worker that the user chose in step 1.
 
 Before the launch, create `.ai/tasks/<task>/log.md` with these two lines. The worker reads the log first, so it must exist; the second line shows the format of a try.
 
@@ -121,4 +134,4 @@ Then pick one result:
 6. Close the worker tab: `orca tab close --page <page id>`.
 7. Move `.ai/tasks/<task>/` to `.ai/done/`.
 
-_Last modified: 2026-12-20_
+_Last modified: 2026-12-21_
