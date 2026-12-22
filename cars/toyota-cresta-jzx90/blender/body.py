@@ -273,8 +273,42 @@ def plan_share(px, y):
     return share + (1 - tail_width(y) / flank_width(y)) * (near - share)
 
 
+# Rear quarter and bumper creases, as in the Three.js model (../threejs/main.js, halfWidth):
+# a shoulder bulge on the rear wing and bumper (its top and bottom make two highlights) and a
+# lower lip. Values are side-photo pixels and metres.
+REAR_AMP = (.010, .009, .014)           # shoulder, lip bulge, lip recess, in metres
+# Top and bottom rows of the shoulder rise, in side-photo pixels by column. Above the rise the
+# flank is dark and inside it is the bright shoulder band. On the wing (left of column 885) the
+# rise is longer: the dark fold at its top sits at the photo height (py 350). From column 890 it
+# is short and sharp: the top edge is the crease at the bumper seam (py 348-350) and the bottom
+# edge is the bumper highlight (py 360 on the wing, 356 on the bumper, 354 at the corner).
+# Around column 889 the shoulder fades so the two shapes pass into each other without a kink.
+REAR_START = [[835, 349.5], [850, 346.7], [870, 342.8], [880, 342.0], [890, 347.8],
+              [900, 348.5], [910, 347.9], [920, 347.5], [930, 348.2], [940, 348.5], [972, 348.5]]
+REAR_FADE = (970, 976)                   # the shoulder fades out at the tail tip, so the end stays closed
+
+
+def rear_weight(px):
+    """How much of the rear shoulder shows at a column: it builds up at the wheel arch, blends
+    between the two rise shapes at column 889 and fades out at the tail tip."""
+    blend = 1 - .75 * math.exp(-((px - 889) / 7) ** 2)
+    return smoothstep(px, 800, 840) * blend * (1 - smoothstep(px, *REAR_FADE))
+
+
+def rear_profile(px, y):
+    """Lateral offset of the rear shoulder and lower lip at one column and height."""
+    py = SIDE["ground"] - y * SIDE["scale"]
+    weight = rear_weight(px)
+    start = lerp(REAR_START, px)
+    end = (359.8 - 2.6 * smoothstep(px, 830, 930) - 1.0 * smoothstep(px, 930, 950)
+           - 2.6 * smoothstep(px, 945, 972) + 2.2 * smoothstep(px, 895, 920))
+    shoulder = REAR_AMP[0] * smoothstep(py, start, end) * (1 - smoothstep(py, 378, 399))
+    lip = REAR_AMP[1] * smoothstep(py, 397, 403) - REAR_AMP[2] * smoothstep(py, 404, 410)
+    return weight * (shoulder + lip)
+
+
 def half_width(px, y):
-    return flank_width(y) * plan_share(px, y)
+    return flank_width(y) * plan_share(px, y) + rear_profile(px, y)
 
 
 def stations():
@@ -288,7 +322,7 @@ def stations():
     return out
 
 
-SIDE_ROWS, UPPER_ROWS, CROWN_ROWS = 10, 4, 5
+SIDE_ROWS, UPPER_ROWS, CROWN_ROWS = 40, 4, 5
 
 PILLAR_REACH = .15  # m: from the edge inwards the shoulder curve joins the rolled roof
 PILLAR_START = .0   # m: the curve starts at the edge, tangent to the flank, so the window top stays on the flank

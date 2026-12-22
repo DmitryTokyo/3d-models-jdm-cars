@@ -25,7 +25,7 @@
 ## Этап 2: детали кузова
 
 - [#7](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/7) Прорезать швы капота, дверей и крышки багажника. — сделано
-- [#8](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/8) Повторить три линии на заднем крыле и бампере.
+- [#8](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/8) Повторить три линии на заднем крыле и бампере. — сделано
 - [#4](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/4) Сделать фары и решётку.
 - [#14](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/14) Убрать волну заднего торца под фонарями. — сделано
 - [#9](https://github.com/DmitryTokyo/3d-models-jdm-cars/issues/9) Сделать задние фонари.

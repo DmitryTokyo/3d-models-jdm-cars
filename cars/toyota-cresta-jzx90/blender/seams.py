@@ -113,7 +113,7 @@ def top_cast(x, z):
     return (x, 5.0, z), (0.0, -1.0, 0.0)
 
 
-def add_ribbon(name, pts, nrms, mat, scene):
+def add_ribbon(name, pts, nrms, mat, scene, width=WIDTH):
     """One ribbon mesh along pts/nrms and its Blender object."""
     if len(pts) < 2:
         return None
@@ -143,7 +143,7 @@ def add_ribbon(name, pts, nrms, mat, scene):
         if prev_side is not None and side.dot(prev_side) < 0:
             side.negate()
         prev_side = side
-        half = side * (WIDTH / 2) + n * LIFT
+        half = side * (width / 2) + n * LIFT
         a, b = p + half, p - half
         va = bm.verts.new((a.x, -a.z, a.y))
         vb = bm.verts.new((b.x, -b.z, b.y))
@@ -281,6 +281,29 @@ def boot_seams(body, car, mat, scene):
     return out
 
 
+# Crease under the rear wing edge (side photo 9): a soft dark shadow line on the paint at py 283,
+# from column 902 to 950. In the photo the spoiler covers the fold and the fold reads as a shadow;
+# the line is cast on the body surface from the side camera, so it stays at the photo height.
+UPPER_CREASE = (902.0, 950.0, 283.0)     # side-photo column from, to and row
+CREASE_WIDTH = .012                      # metres across the soft line
+
+
+def upper_crease(body, car, mat, scene):
+    """Soft shadow line along the rear wing edge under the spoiler (side photo py 283)."""
+    px0, px1, py = UPPER_CREASE
+    pts, nrms = [], []
+    for i in range(49):
+        px = px0 + (px1 - px0) * i / 48
+        r = cast(body, *side_cast(px, py, 1, car))
+        if r is None:
+            continue
+        pts.append(r[0])
+        nrms.append(r[1])
+    if len(pts) < 2:
+        return None
+    return add_ribbon("crease_rear_upper", pts, nrms, mat, scene, width=CREASE_WIDTH)
+
+
 def add_seams(body, car):
     """Add the shut line ribbons to the scene; returns their objects (for export and the wire view)."""
     mat = material()
@@ -289,6 +312,7 @@ def add_seams(body, car):
     objects += side_seams(body, car, mat, scene)
     objects += hood_seams(body, car, mat, scene)
     objects += boot_seams(body, car, mat, scene)
+    objects.append(upper_crease(body, car, mat, scene))
     objects = [o for o in objects if o is not None]
     print(f"seams: {len(objects)} ribbons, {sum(len(o.data.polygons) for o in objects)} faces")
     return objects
