@@ -16,7 +16,7 @@ SIDE = {
     'door_mid': [(547, 212), (545, 228), (540, 260), (535, 291), (531.3, 312), (529, 335), (528, 358), (528.4, 380), (530, 398), (533, 413), (537, 426), (538, 434)],
     'door_rear': [(661, 219), (667, 221.5), (680, 228), (700, 242), (720, 259.5), (733, 273), (739.5, 284), (742, 297), (741.4, 312), (739.6, 326), (736.6, 335.5), (731, 340.3), (719, 346.5),
                   (704, 356), (692, 367), (683, 380), (677, 394), (673, 409), (671.5, 424), (671, 434)],
-    'frame_top': [(376, 256), (400, 239), (428, 224.5), (455, 216.5), (482, 213.6), (530, 211.6), (590, 211.8), (635, 214.0), (661, 219)],
+    'frame_top': [(455, 216.5), (482, 213.6), (530, 211.6), (590, 211.8), (635, 214.0), (661, 219)],
     'fuel': [(796, 288.5, 6), (832, 288.5, 6), (835, 316, 6), (797.5, 316, 6)],
     'handle_front': [(477, 314.5, 6), (513, 312.8, 5), (517, 325, 4), (480, 326.5, 6)],
     'cup_front': [(480.5, 316, 4), (508, 314.5, 4), (508, 323.2, 2), (482, 324, 3)],
@@ -576,39 +576,58 @@ def open3(p, n):
     return CubicSpline(np.linspace(0, 1, len(p)), np.array(p, float))(np.linspace(0, 1, n))
 
 
+def deck(x, z):
+    """Height of the boot lid and the wing under the spoiler."""
+    lo, hi = np.full(len(x), .60), np.full(len(x), 1.05)
+    for _ in range(24):
+        mid = (lo + hi) / 2
+        inside = S.body(x, mid, z) < 0
+        lo, hi = np.where(inside, mid, lo), np.where(inside, hi, mid)
+    return lo
+
+
 def spoiler(c):
-    """One loft: a thin wing in the middle that turns into solid feet on the boot lid at both ends."""
-    def resample(p, n):
-        p = np.array(p, float)
-        t = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
-        u = np.linspace(0, t[-1], n)
-        return np.stack([np.interp(u, t, p[:, 0]), np.interp(u, t, p[:, 1])], 1)
+    """One loft: a thin wing in the middle, feet on the boot lid, and tips that hang over the wings with a gap."""
     from scipy.interpolate import PchipInterpolator
-    curve = lambda p: (lambda q: np.stack([np.linspace(q[0, 0], q[-1, 0], 40), PchipInterpolator(q[:, 0], q[:, 1])(np.linspace(q[0, 0], q[-1, 0], 40))], 1))(np.array(p, float))
+    INNER, SEAM, TIP = .5520, .632, .697           # inner wall of the foot, side gap of the lid, end of the tip
+    crest = PchipInterpolator([0, .34, .42, .51, .57, .614, .646, .667, .6885, TIP], [1.0620, 1.0515, 1.0485, 1.0445, 1.0405, 1.0375, 1.0325, 1.0245, 1.0070, .9870])
+    # Top line from the front edge to the back edge: share of the length, share of the height.
+    wing = PchipInterpolator([0, .15, .35, .60, .80, 1], [0, .50, .86, 1, .92, .62])
+    foot = PchipInterpolator([0, .16, .33, .52, .72, .90, 1], [0, .32, .62, .86, .98, 1, .84])
+    u = np.linspace(0, 1, 34)
+    u = u + .05 * np.sin(2 * np.pi * u) * -1       # more points at both edges
     rows = []
-    zs = np.concatenate([np.linspace(0, .46, 14), np.linspace(.47, .60, 22), .60 + .088 * np.sin(np.linspace(.05, np.pi / 2, 22))])
-    for z in zs:
-        lid = float(S.top(np.array([2.28]), np.array([z]))[0])
-        drop = .070 * z ** 2
-        top_m = curve([(2.275, 1.040 - drop), (2.300, 1.0505 - drop), (2.350, 1.056 - drop), (2.400, 1.060 - drop), (2.434, 1.0655 - drop)])
-        low_m = curve([(2.275, 1.040 - drop), (2.300, 1.0335 - drop), (2.350, 1.0325 - drop), (2.400, 1.0405 - drop), (2.434, 1.0625 - drop)])
-        top_e = curve([(2.165, lid + .001), (2.200, lid + .014), (2.260, 1.018), (2.330, 1.033), (2.390, 1.036), (2.432, 1.038)])
-        low_e = curve([(2.165, lid - .004), (2.250, lid - .012), (2.330, lid - .016), (2.385, lid - .012), (2.402, 1.000), (2.432, 1.035)])
-        e, f = step(z, .505, .60), step(z, .485, .555)
-        sec = np.concatenate([resample(top_m, 30) * (1 - e) + resample(top_e, 30) * e, (resample(low_m, 30) * (1 - f) + resample(low_e, 30) * f)[::-1]])
-        if z > .60:                                  # the tip closes round and leans back
-            g = (z - .60) / .088
-            k = np.sqrt(max(1 - g ** 2.6, 0)) * .96 + .04
-            mid = np.array([2.345, 1.004])
-            sec = mid + (sec - mid) * [k * .6 + .4 if k > .05 else .4, k] + [.012 * g, -.006 * g]
-        rows.append(np.concatenate([sec, np.full((60, 1), z)], 1))
+    for z in np.concatenate([np.linspace(0, .40, 12), np.linspace(.42, INNER, 34), np.linspace(.556, .64, 34), .64 + (TIP - .64) * np.sin(np.linspace(.06, np.pi / 2, 26))]):
+        e, h = step(z, .47, .61), step(z, .36, .54)    # the plan and the height change to the foot
+        g = np.clip((z - .655) / (TIP - .655), 0, 1)
+        round_ = np.sqrt(max(1 - g ** 2.4, 0))     # the tip is round from above
+        x0 = 2.262 * (1 - e) + 2.098 * e + .075 * (1 - round_)
+        x1 = 2.411 - .148 * z * z - .035 * (1 - round_)
+        x = x0 + (x1 - x0) * u
+        base = 1.052 - .075 * z * z
+        front = base * (1 - h) + (deck(np.array([x0]), np.array([z]))[0] if z < SEAM else .986) * h
+        top_ = front + (crest(z) - front) * (wing(u) * (1 - h) + foot(u) * h)
+        # The lower line: a flat part, then a back face that leans out to the upper edge.
+        flat, back = np.clip(u / .86, 0, 1), np.clip((u - .86) / .14, 0, 1) ** 1.1
+        lean = lambda x, y: (x + (x1 - x) * back, y + (top_[-1] - .002 - y) * back)
+        xw, yw = lean(x0 + (x1 - .016 - x0) * flat, base - (.008 - .008 * z) * np.sin(np.pi * flat ** .8) - .010 * flat)
+        # Under the foot: into the lid. Under the tip: level, so the round wing leaves a gap.
+        xf = x0 + (x1 - .072 * round_ - x0) * flat
+        seat = step(z, SEAM - .026, SEAM + .004)
+        xf, yf = lean(xf, (deck(xf, np.full(len(u), z)) - .006) * (1 - seat) + .9835 * seat)
+        t = np.clip((z - .500) / (INNER - .500), 0, 1)
+        f = 1 - np.sqrt(1 - t * t)                 # the opening ends with a quarter circle
+        xl, low = xw * (1 - f) + xf * f, yw * (1 - f) + yf * f
+        top_ = np.maximum(top_, np.interp(x, xl, low) + .0015)
+        rows.append(np.concatenate([np.stack([x, top_], 1), np.stack([xl, low], 1)[::-1]]))
+        rows[-1] = np.concatenate([rows[-1], np.full((2 * len(u), 1), z)], 1)
     last = rows[-1]
     rows.append(last * [0, 0, 1] + last.mean(0) * [1, 1, 0])
     c.add('spoiler', 'paint', outward(grid(rows, close_v=True), [2.34, 1.03, .35]).with_normals(48))
-    c.add('spoiler', 'paint', sweep([(2.345, .955, 0), (2.350, 1.044, 0)], rounded(.050, .070, .022, 6), up=(1, 0, 0)), both=False)
+    c.add('spoiler', 'paint', sweep([(2.335, .955, 0), (2.340, 1.046, 0)], rounded(.050, .070, .022, 6), up=(1, 0, 0)), both=False)
     y = np.linspace(-.200, .200, 40)
     r = .0072 * np.sqrt(np.clip(1 - (np.abs(y) / .2005) ** 30, 0, 1))
-    c.add('brake_light', 'red', sweep(np.stack([np.full(40, 2.4255), np.full(40, 1.0515) - .07 * y ** 2, y], 1), rounded(.024, .0150, .0055, 5), scale=np.maximum(r / .0072, .2)), both=False)
+    c.add('brake_light', 'red', sweep(np.stack([2.4005 - .148 * y ** 2, np.full(40, 1.0490) - .07 * y ** 2, y], 1), rounded(.024, .0150, .0055, 5), scale=np.maximum(r / .0072, .2)), both=False)
 
 
 # Stroke letters on a 1 x 1.4 box.
