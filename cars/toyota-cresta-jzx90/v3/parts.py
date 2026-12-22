@@ -182,9 +182,14 @@ def arches(c):
         c.add('arch_liners', 'dark', grid(lin).with_normals(60))
 
 
+def behind(v):
+    """Negative at the rear screen: the lines of the rear photo also cross the flanks in front of it."""
+    return np.maximum(.97 - v[:, 0], S.screen_rear(v[:, 1], v[:, 2]) - .10 - v[:, 0])
+
+
 def screens(c):
     cabin = lambda v: S.cabin(*v.T) - S.lower(*v.T)
-    for view, x in (('front', lambda v: v[:, 0] + .10), ('rear', lambda v: .97 - v[:, 0])):
+    for view, x in (('front', lambda v: v[:, 0] + .10), ('rear', behind)):
         fn = region(view, 'screen', limit=lambda v, x=x: np.maximum(x(v), cabin(v) + (.004 if view == 'front' else .012)))
         part = c.take(fn)
         c.gaps.append(wall(part, lambda v: -normals_at(v) * .010))
@@ -353,6 +358,8 @@ def tail(c):
         y0, y1 = .7535, float(tail_top(z)) - .0125
         yy = np.linspace(y0, y1, 6)
         p, n = S.project(np.stack([S.TAIL(yy) - S.tail_plan(np.full(6, z)), yy, np.full(6, z)], 1), turns=6)
+        if (fn(p) > -.008).any():       # past the edge of the lamp
+            continue
         p = p + n * .0003
         t = np.cross(n, [0, 1., 0])
         ribs.append(Mesh(grid(np.stack([p - t * .0008, p + t * .0008], 1)).v, grid(np.stack([p - t * .0008, p + t * .0008], 1)).f, np.repeat(n, 2, 0)))
@@ -459,7 +466,7 @@ def lids(c):
 def cabin_inside(c, half):
     # Trim: the body shell again, a little smaller and dark, without the glass.
     shell, _ = cut(half, lambda v: np.maximum.reduce([.50 - v[:, 1], np.abs(v[:, 0] - .35) - 1.35]))
-    for view, name, x in (('front', 'screen', lambda v: v[:, 0] + .10), ('rear', 'screen', lambda v: .97 - v[:, 0])):
+    for view, name, x in (('front', 'screen', lambda v: v[:, 0] + .10), ('rear', 'screen', behind)):
         fn = region(view, name, limit=x)
         _, shell = cut(shell, lambda v: fn(v) + .02)
     _, shell = cut(shell, lambda v: np.maximum(region('side', 'glass', limit=lambda q: .5 - q[:, 2])(v) + .016, -region('side', 'pillar')(v)))

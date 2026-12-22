@@ -20,8 +20,8 @@ const materials = makeMaterials();
 // wheelbase, the tyres and the body corners. See surface.py for the frame.
 const PHOTOS = {
   side: { file: 'side/cresta-9-side.png', at: [.1264, .4924, 17.4231], yaw: .0002, pitch: .0138, roll: .0009, focal: 3.4737, look: [0, 0, -1] },
-  front: { file: 'front/cresta-6.png', at: [-10.3045, .4311, -.0116], yaw: .0018, pitch: .0165, roll: .0101, focal: 4.0946, look: [1, 0, 0] },
-  rear: { file: 'rear/cresta-7.png', at: [10.6917, .436, .0259], yaw: .0029, pitch: .0212, roll: 0, focal: 3.9388, look: [-1, 0, 0] },
+  front: { file: 'front/cresta-6.png', at: [-10.3045, 0.4311, -0.0167], yaw: 0.002, pitch: 0.0165, roll: 0.0081, focal: 4.0946, look: [1, 0, 0] },
+  rear: { file: 'rear/cresta-7.png', at: [12.3951, 0.4889, 0.1064], yaw: 0.0103, pitch: 0.0124, roll: 0.0033, focal: 4.7094, look: [-1, 0, 0] },
 };
 const FREE = { hero: [[-4.95, 1.75, 4.35], [-.02, .60, 0]], front: [[-6.6, .95, 0], [0, .62, 0]], side: [[.12, .95, 8.2], [.12, .62, 0]],
   rear: [[6.9, 1.0, 0], [0, .62, 0]], back: [[5.0, 1.85, 4.2], [.1, .58, 0]] };
