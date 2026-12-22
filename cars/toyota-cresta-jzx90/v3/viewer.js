@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { makeMaterials, PAINTS } from './materials.js';
 import { makeStudio } from './studio.js';
+import { makeSketch } from './sketch.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('view');
@@ -33,6 +34,56 @@ Object.assign(controls, { enableDamping: true, dampingFactor: .07, minDistance: 
 
 let view = params.get('view') in FREE ? params.get('view') : 'hero';
 let compare = params.get('compare') === '1', flight = null, dirty = true;
+
+const onPhoto = () => compare && !!PHOTOS[view];
+const cameraNow = () => [...camera.position.toArray(), ...controls.target.toArray()];
+function setCamera(n) { camera.position.set(...n.slice(0, 3)); controls.target.set(...n.slice(3, 6)); controls.update(); }
+const sketch = makeSketch({
+  canvas,
+  // Over a photo the lines are in photo pixels. Over the free camera 668 px is the height of a wide window
+  // and [500, 334] is its centre, so a line stays on its place in a window of another size.
+  frame() {
+    if (onPhoto()) return [0, 0, 1000, 668];
+    const h = 668 * Math.tan(camera.fov * Math.PI / 360) / Math.tan(15 * Math.PI / 180), w = h * camera.aspect;
+    return [500 - w / 2, 334 - h / 2, w, h];
+  },
+  key: () => onPhoto() ? `${view} photo` : view,
+  pose: () => onPhoto() ? null : cameraNow(),
+  onPen: updatePen,
+  onChange: saveLink,
+  onCopy: copyLink,
+});
+// A pen stops the camera and returns it to the drawing that is already in this view.
+function updatePen() {
+  const on = !!sketch.pen;
+  controls.enabled = !on && !onPhoto();
+  controls.enableDamping = !on;
+  if (on) {
+    spin(false);
+    if (flight) { const { p, t } = flight.to; flight = null; setCamera([...p.toArray(), ...t.toArray()]); }
+    controls.update();
+    if (!onPhoto() && sketch.pose) setCamera(sketch.pose);
+  }
+  dirty = true;
+}
+function makeLink() {
+  // Plain commas, not %2C: the link stays readable in the chat.
+  const lines = sketch.query(), query = [`view=${view}`];
+  if (compare) query.push('compare=1');
+  if (lines.length && !onPhoto()) query.push(`cam=${cameraNow().map(v => +v.toFixed(3)).join(',')}`);
+  return `${location.origin}${location.pathname}?${[...query, ...lines].join('&')}`;
+}
+function saveLink() { history.replaceState(null, '', makeLink()); }
+function copyLink() {
+  const link = makeLink();
+  const say = text => {
+    $('toast').textContent = text;
+    $('toast').hidden = false;
+    clearTimeout(copyLink.timer);
+    copyLink.timer = setTimeout(() => { $('toast').hidden = true; }, 6000);
+  };
+  navigator.clipboard.writeText(link).then(() => say('Ссылка скопирована. Вставь её в чат и напиши, что здесь не так.'), () => say(link));
+}
 
 function photoPose({ at, yaw, pitch, roll, focal, look }) {
   const up = new THREE.Vector3(0, 1, 0), f0 = new THREE.Vector3(...look);
@@ -69,18 +120,18 @@ function show(name, jump = false) {
   canvas.style.opacity = photo ? $('mix').value / 100 : 1;
   studio.room.visible = !photo;
   scene.background = null;
-  controls.enabled = !photo;
   if (photo) { $('photo').src = `../../../assets/toyota-cresta-jzx90/photos/${photo.file}`; photoPose(photo); }
   else {
     const [p, t] = FREE[name];
     const to = { p: new THREE.Vector3(...p), t: new THREE.Vector3(...t) };
-    if (jump || matchMedia('(prefers-reduced-motion: reduce)').matches) { camera.position.copy(to.p); controls.target.copy(to.t); }
+    if (jump || sketch.pen || matchMedia('(prefers-reduced-motion: reduce)').matches) { camera.position.copy(to.p); controls.target.copy(to.t); }
     else flight = { from: { p: camera.position.clone(), t: controls.target.clone() }, to, start: performance.now() };
   }
   for (const b of $('views').children) b.classList.toggle('on', b.dataset.view === name);
   toggle('compare', compare);
-  history.replaceState(null, '', `?view=${name}${compare ? '&compare=1' : ''}`);
   fit();
+  updatePen();
+  saveLink();
 }
 function toggle(id, on) { $(id).classList.toggle('on', on); $(id).setAttribute('aria-pressed', on); }
 
@@ -88,7 +139,7 @@ for (const b of $('views').children) b.onclick = () => { spin(false); show(b.dat
 $('compare').onclick = () => { compare = !compare; if (compare && !PHOTOS[view]) view = 'side'; spin(false); show(view, true); };
 $('mix').oninput = () => { canvas.style.opacity = $('mix').value / 100; };
 const spin = on => { controls.autoRotate = on; toggle('spin', on); dirty = true; };
-$('spin').onclick = () => { if (compare) { compare = false; show('hero', true); } spin(!controls.autoRotate); };
+$('spin').onclick = () => { if (compare) { compare = false; show('hero', true); } const on = !controls.autoRotate; if (on) sketch.setPen(null); spin(on); };
 let lit = false, night = false;
 $('lights').onclick = () => { lit = !lit; toggle('lights', lit); materials.lights(lit); studio.lights(lit, night); dirty = true; };
 $('night').onclick = () => { night = !night; toggle('night', night); document.body.classList.toggle('night', night); studio.night(night); studio.lights(lit, night); dirty = true; };
@@ -122,10 +173,11 @@ new GLTFLoader().load(`build/car.glb?v=${Date.now()}`, gltf => {
 }, undefined, e => { console.error(e); $('status').textContent = 'Модель не собрана. Запусти: direnv exec . python cars/toyota-cresta-jzx90/v3/build.py'; });
 
 // For checks: free camera from the console or the link (?cam=x,y,z,tx,ty,tz).
-window.look = (...n) => { compare = false; show('hero', true); camera.position.set(...n.slice(0, 3)); controls.target.set(...n.slice(3, 6)); if (n[6]) { camera.fov = n[6]; camera.updateProjectionMatrix(); } controls.update(); dirty = true; return 1; };
+window.look = (...n) => { compare = false; show(view, true); camera.position.set(...n.slice(0, 3)); controls.target.set(...n.slice(3, 6)); if (n[6]) { camera.fov = n[6]; camera.updateProjectionMatrix(); } controls.update(); dirty = true; return 1; };
 show(view, true);
 const cam = params.get('cam')?.split(',').map(Number);
 if (cam?.length >= 6) window.look(...cam);
+sketch.load(params);
 
 renderer.setAnimationLoop(now => {
   if (flight) {
@@ -143,5 +195,6 @@ renderer.setAnimationLoop(now => {
   if (controls.enabled) controls.update();
   if (!dirty && !controls.autoRotate) return;
   dirty = false;
-  renderer.render(scene, compare && PHOTOS[view] ? photoCamera : camera);
+  renderer.render(scene, onPhoto() ? photoCamera : camera);
+  sketch.draw();
 });
