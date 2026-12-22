@@ -31,7 +31,7 @@ SIDE = {"cx": 503, "ground": 484, "scale": 199}
 # The nose top (columns 30-290) follows the photo edge: the bumper corner at 30-36, the steep front
 # of the headlight at 36-44, then the hood line. The edge is measured on the photo with subpixel
 # precision; the hood part is smoothed (sigma 6 px) so the rings do not ripple along the bonnet.
-# The corner itself is rounded by top_at (a 5 px blur in front of the bonnet), so the top does not
+# The corner itself is rounded by top_at (a 10 px blur in front of the bonnet), so the top does not
 # repeat the sharp step of the photo: a lip over a recessed wall would stand out as a shelf.
 TOP = [[30, 373.1], [32, 372.0], [34, 370.7], [36, 370.0], [37, 368.0], [38, 357.0], [39, 352.0],
        [40, 348.7], [41, 346.5], [42, 344.3], [43, 341.9], [44, 340.1], [46, 338.4], [48, 336.9],
@@ -58,6 +58,10 @@ FRONT_PX, REAR_PX = 30, 976
 # The ends are rounded in plan from NOSE_BACK and TAIL_BACK. The tube of sections stops at
 # NOSE_LAST and TAIL_LAST; a grid of faces (end_cap) closes the front and rear faces beyond them.
 NOSE_BACK, NOSE_LAST, NOSE_POWER = 120, 36, 2.6
+NOSE_ROLL = 50      # side-photo column where the face turns into the bonnet
+# The crown is higher at the nose: its top edge is the shoulder that turns round the front corners,
+# and with the crown of the rest of the body it stayed a sharp edge there.
+NOSE_CROWN, NOSE_CROWN_FADE = .055, (60, 140)
 TAIL_BACK, TAIL_LAST, TAIL_POWER = 880, 955, 3.0
 END_STEP = .002     # height step of the outline tables, in meters
 REAR_BLUR = .06     # blur of the rear face profile, in meters: wider than 3 cm to soften the ledge under the lamps
@@ -172,12 +176,11 @@ def top_at(px):
     k *= smoothstep(px, 60, 150)
     # The bumper lip and the wall above it make a sharp step in the photo outline (columns 36-44):
     # followed exactly, they become a protruding shelf with a crease above it. Blur the outline by
-    # 5 px in front of the bonnet so the lip rolls smoothly into the hood. The cost is the side
-    # contour at the corner: up to 7 px above the photo edge (columns 33-37) and 3-4 px below it
-    # (columns 39-45), against 15 px before the nose was raised to the photo.
+    # 10 px in front of the bonnet so the lip rolls smoothly into the hood, at the cost of the side
+    # contour at the corner.
     nose = 1 - smoothstep(px, 50, 70)
     if nose:
-        raw += (bonnet_blur(px, 5) - raw) * nose
+        raw += (bonnet_blur(px, 10) - raw) * nose
     return to_y(raw + (bonnet_blur(px) - raw) * k)
 
 
@@ -345,11 +348,10 @@ def section(px):
     """Top, bottom, crown height and top corner height of one cross-section."""
     top = top_at(px)
     bottom = min(bottom_at(px), top - .05)
-    # Flat crown at the tail and a lower one at the nose: the grid of the face starts below the crown
-    # of the last ring. At the nose a flat crown (9 mm) made the top a flat shelf across the bumper
-    # width; 25 mm keeps the nose top rounded, so the front face meets the hood as a smooth roll.
-    flatten = max(smoothstep(px, 820, 958), 1 - smoothstep(px, NOSE_LAST, NOSE_LAST + 80))
-    crown = min(.045 - .020 * flatten, (top - bottom) / 3)
+    # Flat crown at the tail: the grid of the face starts below the crown of the last ring.
+    flatten = smoothstep(px, 820, 958)
+    nose = NOSE_CROWN * (1 - smoothstep(px, *NOSE_CROWN_FADE))
+    crown = min(.045 - .020 * flatten + nose, (top - bottom) / 3)
     return top, bottom, crown, top - crown
 
 
@@ -364,16 +366,9 @@ def held(table, px):
 
 
 FRONT_END, REAR_END = outline_ends()
-NOSE_PLAN = blurred(FRONT_END, lambda px: min(px, NOSE_LAST - 1))
-# The face grid pulls the plan tip out to the side outline by FRONT_END - NOSE_PLAN. Only the centre
-# column takes the full pull, so the sharp lip of the outline made a bump at 0.38 m in the middle of
-# the face. Blur the pull below the bonnet edge; above NOSE_PULL_TO keep it raw, or the top of the
-# face falls 10 mm behind the outline.
-NOSE_PULL_BLUR = .06    # in meters: 4 cm left half of the bump; at 6 cm the lip is 6 mm behind the outline
-NOSE_PULL_TO = (.46, .52)   # heights where the blurred pull fades back to the raw pull
-NOSE_PULL = [f - p for f, p in zip(held(FRONT_END, NOSE_LAST), NOSE_PLAN)]
-NOSE_PULL = [p + (q - p) * (1 - smoothstep(i * END_STEP, *NOSE_PULL_TO)) for i, (p, q) in
-             enumerate(zip(NOSE_PULL, blurred(NOSE_PULL, lambda v: v, sigma=NOSE_PULL_BLUR)))]
+# The plan tip follows the side outline up to NOSE_ROLL, where the face turns into the bonnet; above
+# that height and below the bumper the tip stays at its edge value.
+NOSE_PLAN = blurred(held(FRONT_END, NOSE_ROLL), lambda px: px)
 # The rear face has a ledge under the lamps that falls between the grid rows; blur it.
 REAR_FACE = blurred(held(REAR_END, TAIL_LAST), lambda px: px, sigma=REAR_BLUR)
 
@@ -414,18 +409,34 @@ def tail_last(y):
     return soft_min(a, table_at(REAR_FACE, y) - TAIL_GAP)
 
 
+# The front rings do the same as the rear ones: a ring of one column put the top of the face low in
+# the middle and high at the corners, which made a V-shaped crease.
+NOSE_GAP = 2        # the first ring stays this many pixels behind the plan tip at the roll
+ROLL_Y = to_y(lerp(TOP, NOSE_ROLL))
+NOSE_U = 1 - NOSE_GAP / (NOSE_BACK - table_at(NOSE_PLAN, ROLL_Y))
+
+
+def nose_last(y):
+    """Column of the first front ring at one height."""
+    return NOSE_BACK + NOSE_U * (table_at(NOSE_PLAN, max(y, PLAN_LOW[0])) - NOSE_BACK)
+
+
 def column(px, y):
-    """Side-photo column of the ring of station px at height y; behind TAIL_BACK it follows the outline."""
-    if px <= TAIL_BACK:
+    """Side-photo column of the ring of station px at height y; at the ends it follows the outline."""
+    if NOSE_BACK <= px <= TAIL_BACK:
         return px
+    if px < NOSE_BACK:
+        return NOSE_BACK + (NOSE_BACK - px) / (NOSE_BACK - NOSE_LAST) * (nose_last(y) - NOSE_BACK)
     return TAIL_BACK + (px - TAIL_BACK) / (TAIL_LAST - TAIL_BACK) * (tail_last(y) - TAIL_BACK)
 
 
 def ring_section(px):
-    """section() of the ring of station px. Behind TAIL_BACK, top and bottom are taken at their column."""
+    """section() of the ring of station px. At the ends, top and bottom are taken at their column."""
     top, bottom, crown, edge = section(px)
-    if px <= TAIL_BACK:
+    if NOSE_BACK <= px <= TAIL_BACK:
         return top, bottom, crown, edge
+    if px < NOSE_BACK:
+        top = ROLL_Y
     for _ in range(4):
         top = top_at(column(px, top))
         bottom = min(bottom_at(column(px, bottom)), top - .05)
@@ -605,10 +616,12 @@ def ring(px):
     """Half of one cross-section, from the bottom centre around the side to the top centre.
 
     Each point is (column, y, z): the side-photo column, the height and the distance from the
-    centre line. The column is px, except behind TAIL_BACK (see column()).
+    centre line. The column is px, except at the ends (see column()).
     """
     top, bottom, crown, edge = ring_section(px)
-    belt = min(.96, edge - .03)
+    # At the nose the flank rows end lower, so they are not crowded against the rows of the high
+    # crown: the jump in the row spacing folded the surface along the junction.
+    belt = min(.96, edge - .03 - 2 * NOSE_CROWN * (1 - smoothstep(px, *NOSE_CROWN_FADE)))
     radius = corner_radius(px)
     base = min(bottom, belt - .05) + radius
 
@@ -650,8 +663,8 @@ def end_cap(px, front):
     The last ring of the tube is the border of the grid. Column c runs from the centre line (0)
     to the corner (CROWN_ROWS); row r follows the flank rows of the ring from the floor to the
     top edge. The bottom row is the floor of the ring, the top row is its crown. Inside, each
-    point lies on the plan superellipse of its height, and the centre column follows the side
-    outline. Returns a function (c, r) -> (x, y, z) for the inner points.
+    point lies on the plan superellipse of its height. At the rear the centre column follows the
+    side outline. Returns a function (c, r) -> (x, y, z) for the inner points.
     """
     back, plan, power = (NOSE_BACK, NOSE_PLAN, NOSE_POWER) if front else (TAIL_BACK, TAIL_PLAN, TAIL_POWER)
     pts = ring(px)
@@ -664,9 +677,9 @@ def end_cap(px, front):
         tip = table_at(plan, max(y, PLAN_LOW[0 if front else 1]))      # as in plan_share
         u = (1 - k ** power) ** (1 / power)
         col = back + (tip - back) * u
-        # The plan is pulled inside the last ring; the centre line goes out to the outline
-        # by the smooth pull table of its end.
-        pull = table_at(NOSE_PULL if front else REAR_PULL, y)
+        # The rear plan is pulled inside the last ring; the centre line goes out to the outline
+        # by the smooth pull table.
+        pull = 0 if front else table_at(REAR_PULL, y)
         col += pull * (1 - c / cols) ** 2
         return to_x(col), y, z_edge * c / cols
     return point
@@ -685,8 +698,9 @@ def build_cage():
         for j in range(per_ring - 1):
             faces.append((b + j, b + j + 1, a + j + 1, a + j))
     cols = CROWN_ROWS
-    # Points that only shape the surface and are not fitted: the lower corner, and the inner
-    # points of the end faces off the centre line.
+    # Points that only shape the surface and are not fitted: the lower corner, the inner points
+    # of the end faces off the centre line, and the whole front face: a fitted centre line there
+    # left a dimple between its free neighbours.
     # Near the end faces the first flank point (j = CROWN_ROWS) is free too: fitted, it zigzags.
     # The floor off the centre line is fitted by height only (floor). Free, it stays above the
     # fitted centre line, and the centre line makes a keel under the nose.
@@ -705,7 +719,7 @@ def build_cage():
             for c in range(cols):
                 grid[c, r] = len(verts)
                 verts.append(blender_co(*point(c, r)))
-                if c:
+                if c or front:
                     free.add(grid[c, r])
         for r in range(rows):
             for c in range(cols):
