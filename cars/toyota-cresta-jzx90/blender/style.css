@@ -42,3 +42,15 @@ nav button#mark.active { background: #e5484d; color: #fff; border-color: #e5484d
   box-shadow: 0 0 0 1px #c9c6bf; transition: transform .15s, box-shadow .15s; }
 #pens button:hover { transform: scale(1.1); }
 #pens button[aria-pressed="true"] { transform: scale(1.1); box-shadow: 0 0 0 3px #23262b; }
+#points { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#points[hidden], #points-table[hidden], #compare-bar label[hidden] { display: none; }
+#points line { stroke: #e5232b; stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+#points circle { vector-effect: non-scaling-stroke; }
+#points .on-photo { fill: none; stroke: #12a84a; stroke-width: 2px; }
+#points .on-model { fill: #e5232b; stroke: #fff; stroke-width: 1px; }
+#points text { fill: #b3141b; font-weight: 700; paint-order: stroke; stroke: #fff; stroke-width: 3px; vector-effect: non-scaling-stroke; }
+#points-table { position: absolute; right: 10px; top: 10px; padding: 6px 10px; border-radius: 10px; background: #faf9f6e6;
+  font-size: 12px; line-height: 1.3; pointer-events: none; }
+#points-table th { text-align: left; font-weight: 600; }
+#points-table td + td { padding-left: 10px; text-align: right; }
+#points-table .bad td + td { color: #b3141b; font-weight: 600; }

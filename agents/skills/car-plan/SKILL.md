@@ -78,8 +78,8 @@ Do this for each view of the part (`side`, `front`, `rear`) that passed the came
 
 The mask is complete when its edge follows the car edge on the photo within 2 px all around, wheels included.
 
-Only views with the photo camera are valid. The Blender page shows `front` and `rear` without perspective: do not score
-them until a camera with perspective replaces them. In the Three.js model from iteration 3, the `front` view uses a perspective camera. Do not score it.
+Only views with the photo camera are valid. The Blender page shows `side` and `rear` without perspective: do not score
+them until a camera with perspective replaces them. Its `front` view has the camera of the photo. In the Three.js model from iteration 3, the `front` view uses a perspective camera. Do not score it.
 
 ## 4. Write the spec
 

@@ -4,11 +4,14 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 // Photo calibration from ../threejs/main.js: the pixel of the car centre, the ground line and
-// pixels per meter. The front and rear photos have a separate vertical scale.
+// pixels per meter. The rear photo has a separate vertical scale.
+// The front view has the perspective camera of the photo. It is fitted to facts that do not depend on
+// the body model: the tyres on the ground, the factory wheelbase 2.73 m, width 1.75 m and the roof height.
+// Position and focal length are in metres and photo pixels, angles in radians. The fit error is up to 3.5 px.
 const PHOTOS = '../../../assets/toyota-cresta-jzx90/photos/';
 const VIEWS = {
   side:  { file: 'side/cresta-9-side.png', cx: 503, ground: 484, scale: 199, from: [0, 0, 10] },
-  front: { file: 'front/cresta-6.png', cx: 500, ground: 594, scale: 446, scaleY: 397, from: [-10, 0, 0] },
+  front: { file: 'front/cresta-6.png', camera: { at: [-10.7759, .4398, -.0244], focal: 4141.7, pitch: .0159, yaw: .0025, roll: .0125 } },
   rear:  { file: 'rear/cresta-7.png', cx: 495, ground: 604, scale: 432, scaleY: 398, from: [10, 0, 0] },
 };
 // Wheels from the side photo: hub pixels 187 and 757 at py 423, tyre radius 67.3 px, 205 mm wide.
@@ -181,6 +184,8 @@ controls.target.set(-.1, .55, 0);
 controls.enableDamping = true;
 controls.update();
 const flat = new THREE.OrthographicCamera();
+const photoCamera = new THREE.PerspectiveCamera(10, 1000 / 668, .1, 100);
+const cameraOf = name => !VIEWS[name] ? perspective : VIEWS[name].camera ? photoCamera : flat;
 
 const photo = document.getElementById('photo');
 const compare = document.getElementById('compare');
@@ -231,22 +236,15 @@ function makeLink() {
   if (!VIEWS[view] && (box || lines.length)) query.push(`cam=${list(cameraNow(), 3)}`);
   if (box) query.push(`box=${list(box, 3)}`);
   if (document.getElementById('wire').checked) query.push('wire=1');
+  if (POINTS[view] && pointsBox.checked) query.push('points=1');
   for (const l of lines) query.push(`${l.colour}=${list(l.points, 1)}`);
   return `${location.origin}${location.pathname}?${query.join('&')}`;
 }
 const saveLink = () => history.replaceState(null, '', makeLink());
 
 function applyOpacity() {
-  const over = !photo.hidden;
-  for (const m of [paint, rubber, rim, wireMat, cabin, trim, glass, seam,
-    frontHousing, frontCorner, frontReflector, frontSquare, frontAmber, frontGlass, frontFrame, frontSilver,
-    grilleHole, grilleSlat, grilleChrome, grillePlaque, grilleGold]) {
-    m.userData.opacity ??= m.opacity;
-    const clear = m === glass || m === seam || m === frontGlass;
-    m.transparent = over || clear;
-    m.opacity = m.userData.opacity * (over ? opacity.value / 100 : 1);
-    m.depthWrite = !over && !clear;
-  }
+  // The canvas fades as one picture. Transparent materials would show the wheels through the bumper.
+  canvas.style.opacity = photo.hidden ? 1 : opacity.value / 100;
   floor.visible = !VIEWS[view];
 }
 
@@ -260,7 +258,14 @@ function show(name, keepBox = false) {
   if (!keepBox && box) setBox(null);
   view = name in VIEWS ? name : 'free';
   const v = VIEWS[view];
-  if (v) {
+  if (v?.camera) {
+    const { at, focal, pitch, yaw, roll } = v.camera;
+    photoCamera.fov = 2 * Math.atan(334 / focal) * 180 / Math.PI;
+    photoCamera.position.set(...at);
+    photoCamera.lookAt(at[0] + Math.cos(pitch) * Math.cos(yaw), at[1] + Math.sin(pitch), at[2] + Math.cos(pitch) * Math.sin(yaw));
+    photoCamera.rotateZ(roll);
+    photoCamera.updateProjectionMatrix();
+  } else if (v) {
     flat.left = -v.cx / v.scale;
     flat.right = (1000 - v.cx) / v.scale;
     flat.top = v.ground / (v.scaleY ?? v.scale);
@@ -270,8 +275,8 @@ function show(name, keepBox = false) {
     flat.position.set(...v.from);
     flat.lookAt(0, 0, 0);
     flat.updateProjectionMatrix();
-    photo.src = PHOTOS + v.file;
   }
+  if (v) photo.src = PHOTOS + v.file;
   photo.hidden = !v || !compare.checked;
   document.getElementById('compare-bar').hidden = !v;
   updateTools();
@@ -306,12 +311,13 @@ function draw() {
     frame = 0;
     resize();
     if (!VIEWS[view] && controls.update()) draw();
-    const camera = VIEWS[view] ? flat : perspective;
+    const camera = cameraOf(view);
     if (box) camera.setViewOffset(1000, 668, box[0] * 1000, box[1] * 668, box[2] * 1000, box[3] * 668);
     else if (camera.view?.enabled) camera.clearViewOffset();
     photo.style.transform = box ? `scale(${1 / box[2]}) translate(${-box[0] * 100}%, ${-box[1] * 100}%)` : '';
     renderer.render(scene, camera);
     drawSketch();
+    drawPoints();
   });
 }
 controls.addEventListener('change', draw);
@@ -381,6 +387,87 @@ function simplify(points, limit) {
   }
   const kept = [...keep].sort((a, b) => a - b).flatMap(at);
   return kept.length === 2 ? [...kept, ...kept] : kept;
+}
+// Control points: the same place on the photo (green ring) and on the model (red dot).
+// The model place is the vertex of `part` that is farthest in the screen direction `to`; `at` keeps only the
+// vertices near a photo column or row, and only the axes with a number in `photo` are compared.
+const POINTS = { front: [
+  { name: 'Крыша', part: 'body', to: [0, -1], at: [500, null], photo: [null, 44] },
+  { name: 'Верх лобового', part: 'windscreen_seal', to: [-1, -3], photo: [284, 64] },
+  { name: 'Верх лобового', part: 'windscreen_seal', to: [1, -3], photo: [718, 67] },
+  { name: 'Низ лобового', part: 'windscreen_seal', to: [-1, 1], photo: [194, 193] },
+  { name: 'Низ лобового', part: 'windscreen_seal', to: [1, 1], photo: [806, 198] },
+  { name: 'Шов капота', part: 'seam_hood_front', to: [-1, 0], photo: [183, 274] },
+  { name: 'Шов капота', part: 'seam_hood_front', to: [1, 0], photo: [819, 279] },
+  { name: 'Решётка, верх', part: 'grille_frame', to: [-1, -1], photo: [334, 284] },
+  { name: 'Решётка, верх', part: 'grille_frame', to: [1, -1], photo: [668, 287] },
+  { name: 'Решётка, низ', part: 'grille_frame', to: [-1, 1], photo: [327, 343] },
+  { name: 'Решётка, низ', part: 'grille_frame', to: [1, 1], photo: [677, 345] },
+  { name: 'Фара, внешний низ', part: 'front_frame_left', to: [-1, 1], photo: [123, 333] },
+  { name: 'Фара, внешний низ', part: 'front_frame_right', to: [1, 1], photo: [877, 339] },
+  { name: 'Бока кузова', part: 'body', to: [-1, 0], at: [null, 380], photo: [110, null] },
+  { name: 'Бока кузова', part: 'body', to: [1, 0], at: [null, 380], photo: [890, null] },
+  { name: 'Передние колёса, низ', world: [WHEELS[0], 0, -TIRE_Z], photo: [null, 593.5] },
+  { name: 'Передние колёса, низ', world: [WHEELS[0], 0, TIRE_Z], photo: [null, 603] },
+  { name: 'Задние колёса, низ', world: [WHEELS[1], 0, -.67], photo: [null, 551] },
+  { name: 'Задние колёса, низ', world: [WHEELS[1], 0, .67], photo: [null, 555] },
+] };
+const pointsBox = document.getElementById('points-on');
+pointsBox.checked = params.get('points') === '1';
+pointsBox.addEventListener('change', () => { saveLink(); draw(); });
+const measured = {};
+function measure(name) {
+  // The full stage, without the offset of a close part.
+  const camera = cameraOf(name).clone();
+  camera.clearViewOffset();
+  camera.updateMatrixWorld();
+  const p = new THREE.Vector3();
+  const toStage = () => { p.project(camera); return [(p.x + 1) * 500, (1 - p.y) * 334]; };
+  return POINTS[name].map(point => {
+    let found = null, best = -Infinity;
+    if (point.world) { p.set(...point.world); found = toStage(); }
+    // A part with more than one material is a group of meshes.
+    else car.getObjectByName(point.part)?.traverse(mesh => {
+      const list = mesh.geometry?.attributes.position;
+      for (let i = 0; list && i < list.count; i++) {
+        p.fromBufferAttribute(list, i).applyMatrix4(mesh.matrixWorld);
+        const at = toStage();
+        if (point.at?.some((v, k) => v !== null && Math.abs(at[k] - v) > 4)) continue;
+        const far = at[0] * point.to[0] + at[1] * point.to[1];
+        if (far > best) [best, found] = [far, at];
+      }
+    });
+    if (!found) return null;
+    const target = point.photo.map((v, k) => v ?? found[k]);
+    return { name: point.name, model: found, target, dx: found[0] - target[0], dy: found[1] - target[1] };
+  }).filter(Boolean);
+}
+function drawPoints() {
+  const svg = document.getElementById('points'), table = document.getElementById('points-table');
+  const on = pointsBox.checked && !!POINTS[view] && car.getObjectByName('body');
+  pointsBox.parentElement.hidden = !POINTS[view];
+  svg.toggleAttribute('hidden', !on);
+  table.hidden = !on;
+  if (!on) return;
+  const list = measured[view] ??= measure(view);
+  const [x, y, w, h] = box ?? [0, 0, 1, 1];
+  svg.setAttribute('viewBox', [x * 1000, y * 668, w * 1000, h * 668].join(' '));
+  svg.innerHTML = list.map(({ model: m, target: t, dx, dy }) => {
+    const off = Math.hypot(dx, dy), side = t[0] < 500 ? -1 : 1;
+    return `<line x1="${t[0]}" y1="${t[1]}" x2="${m[0]}" y2="${m[1]}"/>
+      <circle class="on-photo" cx="${t[0]}" cy="${t[1]}" r="${4 * w}"/><circle class="on-model" cx="${m[0]}" cy="${m[1]}" r="${2.5 * w}"/>
+      <text x="${m[0] + side * 7 * w}" y="${m[1] + 4 * w}" text-anchor="${side < 0 ? 'end' : 'start'}" font-size="${12 * w}">${off.toFixed(0)}</text>`;
+  }).join('');
+  // One row for a left and right pair: up is the mean of the pair, wide is the mean away from the centre.
+  const rows = new Map();
+  for (const p of list) rows.set(p.name, [...(rows.get(p.name) ?? []), p]);
+  const mean = values => Math.round(values.reduce((a, b) => a + b, 0) / values.length);
+  table.innerHTML = '<tr><th colspan="2">Модель против фото, px</th></tr>' + [...rows].map(([name, pair]) => {
+    const up = -mean(pair.map(p => p.dy)), wide = mean(pair.map(p => p.dx * Math.sign(p.target[0] - 500)));
+    const words = [up && `${up > 0 ? 'выше' : 'ниже'} ${Math.abs(up)}`, wide && `${wide > 0 ? 'шире' : 'уже'} ${Math.abs(wide)}`];
+    const bad = pair.some(p => Math.hypot(p.dx, p.dy) > 3);
+    return `<tr class="${bad ? 'bad' : ''}"><td>${name}</td><td>${words.filter(Boolean).join(', ') || 'совпало'}</td></tr>`;
+  }).join('');
 }
 function undoLine() {
   if (line || !visibleLines().length) return;

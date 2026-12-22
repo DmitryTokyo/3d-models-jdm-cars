@@ -19,6 +19,8 @@
     <img id="photo" alt="" hidden>
     <canvas id="view"></canvas>
     <svg id="sketch" viewBox="0 0 1000 668" preserveAspectRatio="none" aria-hidden="true"></svg>
+    <svg id="points" preserveAspectRatio="none" aria-hidden="true" hidden></svg>
+    <table id="points-table" hidden></table>
     <p id="status">Загружаю кузов…</p>
     <p id="version" hidden></p>
     <div id="mark-box" hidden></div>
@@ -26,6 +28,7 @@
     <div id="compare-bar" hidden>
       <label><input type="checkbox" id="compare" checked> фото под моделью</label>
       <label>модель <input type="range" id="opacity" min="0" max="100" value="55"><output id="opacity-out">55%</output></label>
+      <label title="Зелёное кольцо — место на фото, красная точка — то же место на модели"><input type="checkbox" id="points-on"> контрольные точки</label>
     </div>
   </div>
   <nav>

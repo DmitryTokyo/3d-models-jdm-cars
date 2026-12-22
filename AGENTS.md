@@ -93,8 +93,10 @@ Obey these rules when you build or change a part of a car. Do the steps in this 
 1. **Camera first.** Before you use a view, compare the photo and the model at the wheels, the roof and the lamps.
    If one of them is more than 3 px off, find out if the camera or the shape is wrong. Use a second photo for this.
    If the camera is wrong, correct it first. Do not build from that view, and do not move a part to hide the error.
-   The Blender page shows `front` and `rear` without perspective, but the photos have perspective. Until a camera with
-   perspective replaces them, do not use these two views to measure heights or to accept a part.
+   The Blender page shows `front` with the perspective camera of the photo (fit error up to 3.5 px). `side` and `rear`
+   have no perspective, but their photos do. Until a perspective camera replaces them, do not measure sizes there and
+   do not accept a part by these views. In `side`, parts near the camera come out about 5 % too large.
+   The page shows control points of the `front` view with `?view=front&points=1` (`POINTS` in `viewer.js`).
 2. **Shape before details.** Put a part on the body only when the body below it matches the photos from the side,
    from the end (front or rear) and at an angle. Do not fit a part to a wrong body.
 3. **Compare lines, not only the silhouette.** The score of `tools/compare.py` does not see lamps, seams or folds
