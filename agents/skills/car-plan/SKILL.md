@@ -13,6 +13,14 @@ The loop of the worker is in [`../car-iterate/SKILL.md`](../car-iterate/SKILL.md
 
 Pick one part with a clear edge on the photos: the nose, the tail, a wheel arch, a window line. A part is too big if the worker needs more than about 40 tries. Split a big request into parts and run them one by one.
 
+Before you size the part, do the checks of **Match the model to the photos** in `AGENTS.md`:
+
+- **Camera**: check each view that you plan to use. If the camera of a view is wrong, do not use the view. If the part
+  needs that view, the camera is the first task.
+- **Shape**: check the body below the part. If it does not match the photos, the body is the first task, not the part.
+
+Tell the user which task must come first, and why.
+
 Name the task `<slug>-<part>`, for example `toyota-cresta-jzx90-nose`. Make the folder `.ai/tasks/<task>/`.
 
 ### Size the part and ask who works
@@ -60,7 +68,7 @@ The user can name another model or effort. Use it as written. Continue with step
 
 The score compares the model silhouette with a mask of the car on the photo. The worker trusts the mask, so the mask must be correct. You make each mask one time. All later tasks reuse it.
 
-For each view of the part (`side`, `front`, `rear`):
+Do this for each view of the part (`side`, `front`, `rear`) that passed the camera check of step 1:
 
 1. Run `direnv exec . python tools/compare.py --page <page id> --url <worktree page> --view <view> --out .ai/tasks/<task>/masks`.
 2. If the output starts with `MASK <path>`, the mask exists. Go to the next view.
@@ -70,7 +78,8 @@ For each view of the part (`side`, `front`, `rear`):
 
 The mask is complete when its edge follows the car edge on the photo within 2 px all around, wheels included.
 
-Only views with the photo camera are valid. In the Three.js model from iteration 3, the `front` view uses a perspective camera. Do not score it.
+Only views with the photo camera are valid. The Blender page shows `front` and `rear` without perspective: do not score
+them until a camera with perspective replaces them. In the Three.js model from iteration 3, the `front` view uses a perspective camera. Do not score it.
 
 ## 4. Write the spec
 
@@ -82,9 +91,11 @@ Write `.ai/tasks/<task>/spec.md` with these sections:
 - **How to change**: the code pattern of this model. For Three.js, a change goes into a new iteration (`iterations.js`, `?it=N`), as in the history. For Blender, name the constants and functions of the part.
 - **Build**: the build command, for example `blender -b --factory-startup -P cars/<slug>/blender/body.py`. Write `none` for Three.js.
 - **Score**: one `compare.py` command for each view. Mark one view as the target view.
-- **Baseline**: the `SCORE` lines of each view before the work.
-- **Target**: numbers for the target view, for example `iou >= 0.960` and `edge p95 <= 6 px`. Set a reachable target: about half of the current gap.
-- **Tolerance**: how much each other view can get worse, for example `iou -0.002`.
+- **Lines**: the edges of the part on the photo, for each view, as points in photo pixels. Use the lines that the user drew, if they exist. Add the command that measures the largest difference between these edges and the model.
+- **Baseline**: the `SCORE` lines and the largest line difference of each view before the work.
+- **Target**: the largest line difference is 3 px or less in each view of **Lines**. Add silhouette numbers only if the part is on the silhouette. If 3 px is too far for one task, split the part. Do not set a weaker target.
+- **Keep rule**: write that this rule replaces step 5 of the loop in `car-iterate`. Keep a change when the largest line difference of the target view is smaller, and each other view stays inside **Tolerance**.
+- **Tolerance**: how much each other view can get worse, for example `iou -0.002` and line difference `+0.5 px`.
 - **Facts**: pixel coordinates you measured on the photos that the score does not see: the column where a crease starts, the row of a lamp edge, the size of a gap.
 - **Limit**: the number of tries, 40 by default.
 
@@ -114,24 +125,24 @@ End the turn after the waiter starts. For A there is no waiter: do the loop, the
 When the waiter wakes you:
 
 1. Read the last 40 lines of `.ai/tasks/<task>/log.md`.
-2. Run the score commands of the spec yourself. Compare the numbers with the log.
-3. Take one screenshot of the free view and one of the target view with the photo. Look for faults the score does not see: dents, waves, broken normals, wrong details.
+2. Run the score and line commands of the spec yourself. Compare the numbers with the log.
+3. Take one screenshot of the target view with the photo, and one of the free view near the angle of a photo from `left-side-front` or `left-side-rear`. Compare each with its photo. Look for faults the score does not see: dents, waves, broken normals, wrong details.
 4. Read `git -C <worktree> diff main` only in the parts that the screenshots show as wrong.
 
 Then pick one result:
 
-- **Accept** when the target is reached and the screenshots show no new faults. Go to step 7.
-- **Reject** when the screenshots show a fault. Add a section `Review N` to the spec: what is wrong, where it is in photo pixels, and a new target if needed. Launch the worker again (step 5).
-- **Stop** after three rejects of one part. Report to the user what stays wrong.
+- **Accept** when the largest line difference is 3 px or less in each view and the screenshots show no new faults. A better silhouette score is not a reason to accept. Go to step 7.
+- **Reject** when a line difference is more than 3 px or the screenshots show a fault. Add a section `Review N` to the spec: what is wrong, where it is in photo pixels, and a new target if needed. Launch the worker again (step 5).
+- **Stop** after three rejects of one part. Report to the user what stays wrong, in pixels for each view. Do not merge the part and do not start the next one.
 
 ## 7. Merge
 
 1. Check `git status` in the repository root. If the main copy has uncommitted changes in the files of the part, stop. Report the conflict to the user.
 2. Squash the branch into `main`: `git merge --squash <branch>`.
-3. Add an entry to `docs/history.md` in the style of the earlier entries, with the scores before and after.
+3. Add an entry to `docs/history.md` in the style of the earlier entries, with the scores and the largest line differences before and after. Do not put a difference of more than 3 px in «Что осталось»: such a part is not done.
 4. Commit with a message in the style of the git log.
 5. Remove the links of step 2.2. Then remove the worktree: `orca worktree rm --worktree path:<path> --delete-branch`.
 6. Close the worker tab: `orca tab close --page <page id>`.
 7. Move `.ai/tasks/<task>/` to `.ai/done/`.
 
-_Last modified: 2026-12-21_
+_Last modified: 2026-12-22_
