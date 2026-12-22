@@ -4,7 +4,7 @@ import numpy as np
 
 import surface as S
 import wheel as W
-from mesh import (Mesh, blob, cut, grid, join, lathe, outward, poly_distance, rounded, smooth_closed, sweep, wall)
+from mesh import (Mesh, blob, cut, grid, join, lathe, outward, poly_distance, refine, rounded, smooth_closed, sweep, wall)
 from photos import pixels, ray, scale
 
 step = S.step
@@ -25,8 +25,8 @@ SIDE = {
 }
 FRONT = {
     'screen': [(480, 53.5), (560, 54.8), (640, 58.5), (690, 63, 10), (717, 67.5, 6), (735, 93), (760, 130), (806, 199), (828, 232), (480, 232)],
-    'grille': [(480, 286), (600, 286.5), (657, 287.5, 8), (667.5, 292, 4), (679, 336, 5), (674, 343, 4), (640, 345.5), (480, 348)],
-    'mesh': [(480, 291.5), (600, 292), (654, 293, 5), (662, 297, 3), (672.5, 333, 4), (667, 338, 4), (640, 340), (480, 342.5)],
+    'grille': [(480, 284.2), (600, 284.9), (657, 286.2, 8), (667.5, 291, 4), (679, 336, 5), (674, 343, 4), (640, 344.7), (480, 345.2)],
+    'mesh': [(480, 289.6), (600, 290.2), (654, 291.5, 5), (662, 296, 3), (672.5, 333, 4), (667, 338, 4), (640, 340), (480, 342.5)],
     'intake': [(480, 422.5), (680, 423.5), (702, 425, 7), (699, 441, 8), (689, 461, 10), (672, 472.5, 10), (640, 474), (480, 475)],
     'fog': [(727, 427.5, 8), (878, 426.5, 3), (872, 443, 8), (858, 456, 14), (800, 462), (706, 466, 2), (718, 446, 6)],
     'fog_lens': [(781, 429.5, 2), (874.5, 428.5, 3), (868, 443, 8), (855, 452.5, 12), (774.5, 460, 2)],
@@ -100,12 +100,32 @@ def shift(m, by):
     return Mesh(m.v + m.n * by, m.f, m.n)
 
 
-def lamp_top(x, z):
-    return .6765 + .0145 * step(x, -2.10, -1.93)
+# Lines of the front lamp on the body: u = |z| + x runs along the lamp and round the corner, then the height.
+# The side photo shows the lamp about 15 mm higher than the front photo. The lines take 30 % of that, so both stay within 3 px.
+LAMP = {
+    'bonnet': [(-2.40, .671), (-2.15, .672), (-1.90, .674), (-1.73, .6785), (-1.61, .6825), (-1.51, .686), (-1.42, .6875), (-1.32, .688), (-1.25, .6875), (-1.19, .6866),
+               (-1.135, .6843), (-1.10, .681), (-1.072, .6766), (-1.056, .6695), (-1.0495, .658)],
+    'border': [(-1.0495, .658), (-1.052, .643), (-1.053, .629), (-1.056, .6145), (-1.062, .600), (-1.071, .586), (-1.0785, .571), (-1.082, .5665)],
+    'bumper': [(-1.082, .5665), (-1.15, .5652), (-1.21, .564), (-1.29, .561), (-1.37, .559), (-1.50, .5575), (-1.65, .5565), (-1.80, .555), (-2.40, .555)],
+    'top': [(-1.90, .661), (-1.78, .6655), (-1.71, .668), (-1.613, .672), (-1.51, .675), (-1.42, .6765), (-1.322, .679), (-1.257, .6805), (-1.19, .679), (-1.136, .676),
+            (-1.10, .6725), (-1.075, .667), (-1.061, .658)],
+    'outer': [(-1.061, .658), (-1.0615, .643), (-1.062, .629), (-1.066, .6145), (-1.070, .600), (-1.079, .586), (-1.086, .5725)],
+    'low': [(-1.086, .5725), (-1.142, .5706), (-1.207, .5688), (-1.29, .5668), (-1.365, .5657), (-1.42, .5645), (-1.47, .564), (-1.65, .562), (-1.80, .5608), (-1.90, .5608)],
+    # The amber part: an upright strip with a foot.
+    'amber': [(-1.083, .6505), (-1.0665, .6505), (-1.071, .6245), (-1.075, .6145), (-1.078, .605), (-1.084, .595), (-1.092, .583), (-1.125, .583), (-1.125, .594), (-1.104, .596),
+              (-1.100, .605), (-1.097, .6145), (-1.092, .624), (-1.088, .632)],
+}
 
 
-def lamp_low(x, z):
-    return .5600 + .0170 * step(x, -2.10, -1.90)
+def lamp_region(*names):
+    """Signed distance to a closed line of the lamp, on the body."""
+    line = np.concatenate([open_line(LAMP[n], 60) if n != 'amber' else np.array(LAMP[n]) for n in names])
+    return lambda v: np.where(v[:, 0] < -1.6, poly_distance(line, np.stack([np.abs(v[:, 2]) + v[:, 0], v[:, 1]], 1)), 1.)
+
+
+def lamp_proud(u):
+    """The corner glass stands a little out of the body."""
+    return .004 * step(u, -1.25, -1.10)
 
 
 def tail_top(z):
@@ -213,40 +233,40 @@ def screens(c):
 
 def nose(c):
     gr = region('front', 'grille', limit=lambda v: v[:, 0] + 1.9)
-    zin = lambda v: .352 - (lamp_top(v[:, 0], 0) - v[:, 1]) * -.13 - np.abs(v[:, 2])       # inner end leans with the grille
-    back = side_line((94.5, 341), (84.5, 365))
-    top = lambda v: v[:, 1] - lamp_top(v[:, 0], 0)
-    low = lambda v: lamp_low(v[:, 0], 0) - v[:, 1]
     px = lambda v: pixels('front', v)
-    inner = lambda v: -((px(v)[:, 0] - np.interp(px(v)[:, 1], [287, 343], [669.5, 682.5])) / scale('front', v))
-    corner = lambda v: S.smax(top(v), back(v), .030)
-    lamp = lambda v: np.maximum.reduce([corner(v), low(v), inner(v), v[:, 0] + 1.6])
+    inner = lambda v: -((px(v)[:, 0] - np.interp(px(v)[:, 1], [286, 338], [669.2, 679.4])) / scale('front', v))
+    glass = lamp_region('top', 'outer', 'low')
+    opening = lamp_region('bonnet', 'border', 'bumper')
     # Bonnet edge: a dark gap above the lamps and the grille.
-    lid = c.take(lambda v: np.maximum.reduce([top(v) - .006, back(v) - .002, lamp_low(v[:, 0], 0) - .004 - v[:, 1], v[:, 0] + 1.6]))
-    region_l, rest = cut(lid, lamp)
-    region_g, rest = cut(rest, gr)
+    lid = c.take(lambda v: np.minimum(opening(v), gr(v) - .0035))
+    lid = refine(lid, 2)
+    region_g, rest = cut(lid, gr)
+    region_l, rest = cut(rest, lambda v: np.maximum(glass(v), inner(v)))
+    # Under the headlamp the gap has a grey strip, under the corner lamp it is dark.
+    strip, rest = cut(rest, lambda v: np.maximum.reduce([v[:, 1] - .575, np.abs(v[:, 2]) + v[:, 0] + 1.375, inner(v)]))
+    c.add('lamp_strip', 'satin', shift(strip, -.0015))
     c.gaps.append(shift(rest, -.012))
     c.gaps.append(wall(lid, lambda v: -normals_at(v) * .014))
 
     # Lamp: ribbed lens on the body line, chrome bowls behind it.
-    parting = lambda v: (px(v)[:, 0] - np.interp(px(v)[:, 1], [285, 341], [835.5, 842.5])) / scale('front', v)
+    parting = lambda v: (px(v)[:, 0] - np.interp(px(v)[:, 1], [288, 336], [836.8, 841.0])) / scale('front', v)
     main, turn = cut(region_l, parting)
-    main, _ = cut(main, lambda v: parting(v) + .002)
-    _, turn = cut(turn, lambda v: parting(v) - .002)
+    main, slit_a = cut(main, lambda v: parting(v) + .002)
+    slit_b, turn = cut(turn, lambda v: parting(v) - .002)
+    c.gaps += [shift(slit_a, -.006), shift(slit_b, -.006)]
+    turn = Mesh(turn.v + turn.n * lamp_proud(np.abs(turn.v[:, 2]) + turn.v[:, 0])[:, None], turn.f, turn.n)
     for part, name in ((main, 'headlamp'), (turn, 'corner_lamp')):
         c.add(name + '_lens', 'lens', part)
-        c.add(name + '_lens', 'lens', wall(part, np.array([.012, 0, 0])))
-        deep = .085 if name == 'headlamp' else .040
-        c.gaps.append(wall(part, np.array([deep * .25, 0, 0])))
-        c.add(name + '_bowl', 'reflector' if name == 'headlamp' else 'satin', wall(part, lambda v, deep=deep: np.stack([np.full(len(v), deep), v[:, 1] * 0, v[:, 2] * 0 - .015], 1)))
-    c.add('corner_lamp_bowl', 'satin', Mesh(turn.v + [.030, 0, -.010], turn.f, turn.n))
+    c.add('headlamp_bowl', 'reflector', wall(main, lambda v: np.stack([np.full(len(v), .085), v[:, 1] * 0, v[:, 2] * 0 - .015], 1)))
+    c.add('corner_lamp_bowl', 'satin', shift(turn, -.022), wall(turn, lambda v: -normals_at(v) * .022))
     # Back walls of the bowls with three reflector cells.
     cells = [(.345, .458, .030, .9), (.458, .645, .055, 1.0), (.645, .700, .030, .9)]
     for z0, z1, depth, _ in cells:
         u, w = np.linspace(-1, 1, 25), np.linspace(-1, 1, 17)
         U, Q = np.meshgrid(u, w, indexing='ij')
         z = (z0 + z1) / 2 + U * (z1 - z0) / 2
-        y = .6185 + Q * .056
+        low, high = np.interp(z, [.35, .70], [.5625, .566]), np.interp(z, [.35, .70], [.6645, .677])      # inside the glass
+        y = (low + high) / 2 + Q * (high - low) / 2
         x = S.NOSE(y) + S.nose_plan(z) + .012 + depth * (1 - .5 * U ** 2 - .5 * Q ** 2)
         c.add('headlamp_bowl', 'reflector', grid(np.stack([x, y, z], -1)).with_normals(40))
     for z, r in ((.408, .010), (.552, .013)):
@@ -254,18 +274,28 @@ def nose(c):
         c.add('headlamp_bulb', 'bulb', blob((.030, 2 * r, 2 * r), (x, .6185, z), 2.2, 28))
     # Ribs of the lens: thin upright prisms, denser at the ends as on the photo.
     ribs = []
-    for z in np.concatenate([np.arange(.365, .455, .0058), np.arange(.470, .545, .0095), np.arange(.560, .690, .0068), np.arange(.704, .745, .0055)]):
-        y = np.linspace(.566, .672, 10)
+    for z in np.concatenate([np.arange(.365, .455, .0058), np.arange(.470, .545, .0095), np.arange(.560, .678, .0068)]):
+        y = np.linspace(.568, np.interp(z, [.36, .68], [.664, .676]), 10)
         x = S.NOSE(y) + .008 + S.nose_plan(np.full(10, z))
         p, n = S.project(np.stack([x, y, np.full(10, z)], 1), turns=6)
         p = p + n * .0004
         tz = np.cross(n, [0, 1., 0])
         ribs.append(Mesh(*(lambda g: (g.v, g.f))(grid(np.stack([p - tz * .0011, p + tz * .0011], 1))), np.repeat(n, 2, 0)))
+    # Ribs of the corner glass follow it round the corner.
+    zs = np.linspace(.66, .785, 200)
+    xs = S.NOSE(np.full(200, .62)) + .008 + S.nose_plan(zs, .62)
+    for u in np.arange(-1.335, -1.150, .0075):
+        i = np.interp(u, xs + zs, np.arange(200))
+        y = np.linspace(.575, .672, 10)
+        p, n = S.project(np.stack([np.full(10, np.interp(i, np.arange(200), xs)), y, np.full(10, np.interp(i, np.arange(200), zs))], 1), turns=8)
+        p = p + n * (lamp_proud(u) + .0004)
+        tz = np.cross(n, [0, 1., 0])
+        ribs.append(Mesh(*(lambda g: (g.v, g.f))(grid(np.stack([p - tz * .0011, p + tz * .0011], 1))), np.repeat(n, 2, 0)))
     c.add('lens_ribs', 'lens_rib', *ribs)
-    # Amber rear strip of the corner lamp.
-    amber, _ = cut(turn, lambda v: -(side_line((87.5, 341), (77.5, 365))(v)) + .000)
-    amber, _ = cut(amber, lambda v: np.maximum(np.abs(v[:, 1] - .626) - .032, 0 * v[:, 1] - 1))
-    c.add('corner_amber', 'amber', shift(amber, -.004))
+    amber, _ = cut(turn, lamp_region('amber'))
+    # It is a block: its front side makes it visible from the front.
+    amber = shift(amber, -.0015)
+    c.add('corner_amber', 'amber', amber, wall(amber, lambda v: np.stack([v[:, 0] * 0, v[:, 0] * 0, -.002 - .010 * step(v[:, 1], .590, .602)], 1)))
 
     # Grille: chrome frame, black hole, slats and the badge.
     mesh_fn = region('front', 'mesh')
@@ -316,8 +346,8 @@ def nose(c):
     c.add('vent_edge', 'paint', wall(vent, np.array([.022, .004, 0])))
     c.add('vent', 'dark', Mesh(vent.v + [.03, .0, 0], vent.f, vent.n), wall(Mesh(vent.v + [.02, .004, 0], vent.f), np.array([.03, 0, 0])))
     # Bumper top line from the lamp to the arch.
-    line = lambda v: v[:, 1] - np.interp(v[:, 0], [-1.93, -1.60], [.576, .588])
-    c.groove(line, .003, .008, where=lambda v: np.maximum(v[:, 0] + 1.55, -1.90 - v[:, 0]))
+    line = lambda v: v[:, 1] - np.interp(v[:, 0], [-1.87, -1.60], [.5675, .577])
+    c.groove(line, .003, .008, where=lambda v: np.maximum(v[:, 0] + 1.55, -1.862 - v[:, 0]))
 
 
 def tail(c):
@@ -674,7 +704,7 @@ def small(c):
 
 def plates(c):
     # Neutral show plates.
-    for x, y, tilt, s, hh in ((-2.268, .400, -.02, -1, .110), (2.492, .492, .03, 1, .110)):
+    for x, y, tilt, s, hh in ((-2.232, .400, -.02, -1, .110), (2.492, .492, .03, 1, .110)):
         ey = np.array([-tilt * s, 1, 0])
         for size, mat, dx in (((.010, hh + .036, .336), 'black', 0), ((.006, hh + .008, .300), 'plate', .0055)):
             b = blob(size, (0, 0, 0), 16, 40)

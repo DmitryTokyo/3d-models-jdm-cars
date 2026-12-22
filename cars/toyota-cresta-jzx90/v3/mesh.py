@@ -103,6 +103,21 @@ def cut(m, fn):
     return whole.pick(neg), whole.pick(~neg)
 
 
+def refine(m, turns=1):
+    """Every triangle becomes four, for clean narrow cuts."""
+    for _ in range(turns):
+        e = np.sort(np.concatenate([m.f[:, [0, 1]], m.f[:, [1, 2]], m.f[:, [2, 0]]]), 1)
+        uniq, inv = np.unique(e, axis=0, return_inverse=True)
+        ab, bc, ca = np.asarray(inv).reshape(3, -1) + len(m.v)
+        n = None
+        if m.n is not None:
+            q = m.n[uniq].sum(1)
+            n = np.concatenate([m.n, q / np.maximum(np.linalg.norm(q, axis=1, keepdims=True), 1e-12)])
+        a, b, c = m.f.T
+        m = Mesh(np.concatenate([m.v, m.v[uniq].mean(1)]), np.concatenate([np.stack(t, 1) for t in ((a, ab, ca), (ab, b, bc), (ca, bc, c), (ab, bc, ca))]), n)
+    return m
+
+
 def boundary(m):
     """Directed edges used by one triangle only."""
     m = weld(m)
