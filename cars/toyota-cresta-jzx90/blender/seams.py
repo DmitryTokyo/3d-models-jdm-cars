@@ -194,13 +194,29 @@ def side_seams(body, car, mat, scene):
     return out
 
 
+def front_y(fy):
+    """Height of a front-photo row: row 279 is 0.728 m, row 337 is 0.598 m (fixed on the side photo)."""
+    return .728 + (279.0 - fy) * (.130 / 58.0)
+
+
+def side_y(fy):
+    """Height of a bonnet side-gap row: the upper part (row 230 and less) stays at the old flat height,
+    below it blends smoothly to front_y so the side seam joins the moved front gap."""
+    flat = (FRONT["ground"] - fy) / FRONT["scale_y"]
+    if fy <= 230:
+        return flat
+    k = min(1.0, max(0.0, (fy - 230.0) / (278.0 - 230.0)))
+    k = k * k * (3 - 2 * k)
+    return flat + (front_y(fy) - flat) * k
+
+
 def hood_seams(body, car, mat, scene):
     """Bonnet seams: the front gap across the nose and a side gap up each corner."""
     out = []
     curve = resample(smooth_run(FRONT_GAP), .8)
     pts, nrms = [], []
     for fx, fy in curve:
-        y = (FRONT["ground"] - fy) / FRONT["scale_y"]
+        y = front_y(fy)
         z = (fx - FRONT["cx"]) / FRONT["scale"]
         r = cast(body, (-5.0, y, z), (1.0, 0.0, 0.0))
         if r is None:
@@ -220,7 +236,7 @@ def hood_seams(body, car, mat, scene):
         trace = resample(trace, .8)
         pts, nrms = [], []
         for fx, fy in trace:
-            y = (FRONT["ground"] - fy) / FRONT["scale_y"]
+            y = side_y(fy)
             z = (fx - FRONT["cx"]) / FRONT["scale"]
             r = cast(body, (-5.0, y, z), (1.0, 0.0, 0.0))
             if r is None:

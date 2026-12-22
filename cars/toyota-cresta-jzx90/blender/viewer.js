@@ -53,7 +53,74 @@ const seam = (() => {
   return new THREE.MeshBasicMaterial({ color: 0x010202, alphaMap: new THREE.CanvasTexture(fade), transparent: true,
     depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
 })();
-const MATERIALS = { paint, interior: cabin, trim, glass, seam };
+// Front lamp textures (from ../threejs/front4.js): diamond amber facets and ribbed clear glass.
+function frontDiamonds() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#c05400';
+  g.fillRect(0, 0, 64, 64);
+  const facet = (points, colour) => {
+    g.fillStyle = colour;
+    g.beginPath();
+    points.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
+    g.fill();
+  };
+  for (const [cx, cy] of [[32, 32], [0, 0], [64, 0], [0, 64], [64, 64]]) {
+    const top = [cx, cy - 32], right = [cx + 32, cy], low = [cx, cy + 32], left = [cx - 32, cy], mid = [cx, cy];
+    facet([left, top, mid], '#f58a14');
+    facet([top, right, mid], '#d86000');
+    facet([right, low, mid], '#7a2c00');
+    facet([low, left, mid], '#a84600');
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 8;
+  return texture;
+}
+function frontGlassTexture(strong = true) {
+  const [pitch, light, dark] = strong ? [2, .36, .26] : [2.6, .3, .2];
+  const canvas = document.createElement('canvas');
+  canvas.width = 206 * 6;
+  canvas.height = 62 * 6;
+  const g = canvas.getContext('2d');
+  g.scale(6, 6);
+  g.fillStyle = 'rgba(232,240,248,.07)';
+  g.fillRect(0, 0, 206, 62);
+  for (let x = 1; x < 206; x += pitch) {
+    g.fillStyle = `rgba(255,255,255,${light})`;
+    g.fillRect(x, 0, pitch * .22, 62);
+    g.fillStyle = `rgba(40,55,75,${dark})`;
+    g.fillRect(x + pitch * .35, 0, pitch * .22, 62);
+  }
+  g.fillStyle = 'rgba(255,255,255,.16)';
+  for (const y of [15, 45]) g.fillRect(0, y, 206, .7);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  return texture;
+}
+const frontDiamondFacets = frontDiamonds();
+const frontHousing = new THREE.MeshStandardMaterial({ color: 0x4e545a, roughness: .55, metalness: .4, side: THREE.DoubleSide });
+const frontCorner = new THREE.MeshStandardMaterial({ color: 0x7b7a78, roughness: .5, metalness: .25, side: THREE.DoubleSide });
+const frontReflector = new THREE.MeshStandardMaterial({ color: 0x697b93, roughness: .42, metalness: .32, side: THREE.DoubleSide });
+const frontSquare = new THREE.MeshStandardMaterial({ color: 0x929598, roughness: .48, metalness: .28, side: THREE.DoubleSide });
+const frontAmber = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: .25, metalness: 0, map: frontDiamondFacets,
+  emissive: 0xff7a1a, emissiveIntensity: .9, emissiveMap: frontDiamondFacets, side: THREE.DoubleSide });
+const frontGlass = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: .05, metalness: 0, map: frontGlassTexture(true),
+  transparent: true, opacity: .72, clearcoat: .4, clearcoatRoughness: .05, depthWrite: false, envMapIntensity: .7, side: THREE.DoubleSide });
+const frontFrame = new THREE.MeshStandardMaterial({ color: 0x4a5056, roughness: .3, metalness: 1, side: THREE.DoubleSide });
+const frontSilver = new THREE.MeshStandardMaterial({ color: 0xc9d1d9, roughness: .26, metalness: 1, side: THREE.DoubleSide });
+const grilleHole = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 1, metalness: 0, side: THREE.DoubleSide });
+const grilleSlat = new THREE.MeshStandardMaterial({ color: 0x474c52, roughness: .58, metalness: .15, side: THREE.DoubleSide });
+const grilleChrome = new THREE.MeshStandardMaterial({ color: 0xd6dde4, roughness: .16, metalness: .95, side: THREE.DoubleSide });
+const grillePlaque = new THREE.MeshStandardMaterial({ color: 0x141619, roughness: .45, metalness: 0, side: THREE.DoubleSide });
+const grilleGold = new THREE.MeshStandardMaterial({ color: 0xd8b45a, roughness: .25, metalness: 1, side: THREE.DoubleSide });
+const MATERIALS = { paint, interior: cabin, trim, glass, seam,
+  front_housing: frontHousing, front_corner: frontCorner, front_reflector: frontReflector, front_square: frontSquare,
+  front_amber: frontAmber, front_glass: frontGlass, front_frame: frontFrame, front_silver: frontSilver,
+  grille_hole: grilleHole, grille_slat: grilleSlat, grille_chrome: grilleChrome, grille_plaque: grillePlaque, grille_gold: grilleGold };
 const pick = m => MATERIALS[m?.name?.replace(/\.\d+$/, '')] ?? paint;
 const wireMat = new THREE.MeshBasicMaterial({ color: 0x1f6fd1, wireframe: true });
 const rubber = new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: .85 });
@@ -137,11 +204,14 @@ if (params.get('wire') === '1') document.getElementById('wire').checked = true;
 
 function applyOpacity() {
   const over = !photo.hidden;
-  for (const m of [paint, rubber, rim, wireMat, cabin, trim, glass, seam]) {
+  for (const m of [paint, rubber, rim, wireMat, cabin, trim, glass, seam,
+    frontHousing, frontCorner, frontReflector, frontSquare, frontAmber, frontGlass, frontFrame, frontSilver,
+    grilleHole, grilleSlat, grilleChrome, grillePlaque, grilleGold]) {
     m.userData.opacity ??= m.opacity;
-    m.transparent = over || m === glass || m === seam;
+    const clear = m === glass || m === seam || m === frontGlass;
+    m.transparent = over || clear;
     m.opacity = m.userData.opacity * (over ? opacity.value / 100 : 1);
-    m.depthWrite = !over && m !== glass && m !== seam;
+    m.depthWrite = !over && !clear;
   }
   floor.visible = !VIEWS[view];
 }
