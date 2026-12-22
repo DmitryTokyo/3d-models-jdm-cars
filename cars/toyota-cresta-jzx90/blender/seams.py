@@ -20,9 +20,9 @@ REAR = {"cx": 495, "ground": 604, "scale": 432, "scale_y": 398}
 WIDTH = .006          # metres: the dark gap and its soft edge (hood.js WIDTH)
 LIFT = .0008          # metres above the paint (hood.js LIFT)
 
-# Front photo pixels of the bonnet front gap: column, row (hood.js FRONT).
-FRONT_GAP = [[141, 278.3], [160, 277], [332, 280.5], [500, 279.5], [668, 280.5],
-             [840, 277], [859, 278.3]]
+# Front photo pixels of the bonnet front gap: column, row (hood.js FRONT). It ends at the side
+# gaps (HOOD_SIDE, 317 px from the centre): outside them the photo has the top of the lamp, no gap.
+FRONT_GAP = [[183, 277.8], [332, 280.5], [500, 279.5], [668, 280.5], [817, 277.8]]
 # Bonnet side gap seen from the front: photo row and its half width from the centre line
 # (traced on front/cresta-6.png; the seam rises from the front gap to the windscreen).
 HOOD_SIDE = [[278, 317], [275, 317], [272, 318], [269, 318], [266, 318.5], [263, 318.5],
@@ -113,7 +113,7 @@ def top_cast(x, z):
     return (x, 5.0, z), (0.0, -1.0, 0.0)
 
 
-def add_ribbon(name, pts, nrms, mat, scene, width=WIDTH):
+def add_ribbon(name, pts, nrms, mat, scene):
     """One ribbon mesh along pts/nrms and its Blender object."""
     if len(pts) < 2:
         return None
@@ -143,7 +143,7 @@ def add_ribbon(name, pts, nrms, mat, scene, width=WIDTH):
         if prev_side is not None and side.dot(prev_side) < 0:
             side.negate()
         prev_side = side
-        half = side * (width / 2) + n * LIFT
+        half = side * (WIDTH / 2) + n * LIFT
         a, b = p + half, p - half
         va = bm.verts.new((a.x, -a.z, a.y))
         vb = bm.verts.new((b.x, -b.z, b.y))
@@ -281,29 +281,6 @@ def boot_seams(body, car, mat, scene):
     return out
 
 
-# Crease under the rear wing edge (side photo 9): a soft dark shadow line on the paint at py 283,
-# from column 902 to 950. In the photo the spoiler covers the fold and the fold reads as a shadow;
-# the line is cast on the body surface from the side camera, so it stays at the photo height.
-UPPER_CREASE = (902.0, 950.0, 283.0)     # side-photo column from, to and row
-CREASE_WIDTH = .012                      # metres across the soft line
-
-
-def upper_crease(body, car, mat, scene):
-    """Soft shadow line along the rear wing edge under the spoiler (side photo py 283)."""
-    px0, px1, py = UPPER_CREASE
-    pts, nrms = [], []
-    for i in range(49):
-        px = px0 + (px1 - px0) * i / 48
-        r = cast(body, *side_cast(px, py, 1, car))
-        if r is None:
-            continue
-        pts.append(r[0])
-        nrms.append(r[1])
-    if len(pts) < 2:
-        return None
-    return add_ribbon("crease_rear_upper", pts, nrms, mat, scene, width=CREASE_WIDTH)
-
-
 def add_seams(body, car):
     """Add the shut line ribbons to the scene; returns their objects (for export and the wire view)."""
     mat = material()
@@ -312,7 +289,6 @@ def add_seams(body, car):
     objects += side_seams(body, car, mat, scene)
     objects += hood_seams(body, car, mat, scene)
     objects += boot_seams(body, car, mat, scene)
-    objects.append(upper_crease(body, car, mat, scene))
     objects = [o for o in objects if o is not None]
     print(f"seams: {len(objects)} ribbons, {sum(len(o.data.polygons) for o in objects)} faces")
     return objects
