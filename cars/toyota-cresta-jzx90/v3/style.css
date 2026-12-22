@@ -1,0 +1,29 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body { --text: #1d2228; --muted: #666d75; --panel: rgba(255,255,255,.72); --line: rgba(0,0,0,.08); --on: #1f262e; --on-text: #fff;
+  font: 500 14px/1.3 -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text); background: #d9dbdc; }
+body.night { --text: #f2f4f6; --muted: #a9b0b8; --panel: rgba(34,38,44,.72); --line: rgba(255,255,255,.12); --on: #eef1f4; --on-text: #15191d; background: #14171b; }
+#stage { position: absolute; inset: 0; }
+#view, #photo { position: absolute; inset: 0; width: 100%; height: 100%; }
+#view { touch-action: none; cursor: grab; }
+#view:active { cursor: grabbing; }
+body.photo #stage { inset: 0; margin: auto; width: min(100vw, 149.7vh); aspect-ratio: 1000 / 668; height: auto; }
+body.photo #view { cursor: default; }
+header, footer { position: absolute; left: 0; right: 0; display: flex; justify-content: space-between; gap: 12px; padding: clamp(14px, 2.4vw, 32px); pointer-events: none; }
+header { top: 0; align-items: flex-start; }
+footer { bottom: 0; align-items: flex-end; flex-wrap: wrap; }
+h1 { margin: 0; font-size: clamp(28px, 3.6vw, 52px); font-weight: 650; letter-spacing: -.03em; line-height: 1; }
+h1 i { font-size: .45em; font-weight: 600; color: #b1262f; letter-spacing: 0; }
+header p { margin: 6px 0 0; color: var(--muted); }
+.pill { display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 26px; background: var(--panel); border: 1px solid var(--line); backdrop-filter: blur(14px); pointer-events: auto; }
+button { font: inherit; color: inherit; background: none; border: 0; border-radius: 22px; min-height: 40px; padding: 0 15px; cursor: pointer; transition: background .2s, color .2s; }
+button:hover { background: rgba(128,136,144,.18); }
+button:focus-visible, input:focus-visible { outline: 2px solid #3b82c4; outline-offset: 2px; }
+button.on { background: var(--on); color: var(--on-text); }
+#paints button { width: 40px; padding: 6px; }
+#paints span { display: block; width: 28px; height: 28px; border-radius: 50%; border: 1px solid rgba(0,0,0,.25); }
+#paints button.on { background: none; box-shadow: inset 0 0 0 2px var(--text); }
+#mix-label { display: flex; align-items: center; gap: 8px; padding: 0 12px; color: var(--muted); }
+#mix-label[hidden], [hidden] { display: none !important; }
+#status { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--muted); pointer-events: none; }
+@media (max-width: 760px) { button { padding: 0 11px; font-size: 13px; } footer { justify-content: center; } }
