@@ -15,6 +15,7 @@ footer { bottom: 0; align-items: flex-end; flex-wrap: wrap; }
 h1 { margin: 0; font-size: clamp(28px, 3.6vw, 52px); font-weight: 650; letter-spacing: -.03em; line-height: 1; }
 h1 i { font-size: .45em; font-weight: 600; color: #b1262f; letter-spacing: 0; }
 header p { margin: 6px 0 0; color: var(--muted); }
+header #iteration { margin-top: 2px; color: var(--text); font-weight: 600; }
 .pill { display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 26px; background: var(--panel); border: 1px solid var(--line); backdrop-filter: blur(14px); pointer-events: auto; }
 button { font: inherit; color: inherit; background: none; border: 0; border-radius: 22px; min-height: 40px; padding: 0 15px; cursor: pointer; transition: background .2s, color .2s; }
 button:hover { background: rgba(128,136,144,.18); }

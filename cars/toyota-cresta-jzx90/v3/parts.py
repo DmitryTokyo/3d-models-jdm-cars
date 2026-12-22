@@ -496,13 +496,15 @@ def lids(c):
 def cabin_inside(c, half):
     # Trim: the body shell again, a little smaller and dark, without the glass.
     shell, _ = cut(half, lambda v: np.maximum.reduce([.50 - v[:, 1], np.abs(v[:, 0] - .35) - 1.35]))
+    _, shell = cut(shell, lambda v: np.maximum(arch_distance(v) - .018, .40 - v[:, 2]))      # not in front of the tyres
     for view, name, x in (('front', 'screen', lambda v: v[:, 0] + .10), ('rear', 'screen', behind)):
         fn = region(view, name, limit=x)
         _, shell = cut(shell, lambda v: fn(v) + .02)
     _, shell = cut(shell, lambda v: np.maximum(region('side', 'glass', limit=lambda q: .5 - q[:, 2])(v) + .016, -region('side', 'pillar')(v)))
     c.add('trim', 'seat', shift(shell, -.022).flipped())
     # Floor pan and dashboard.
-    c.add('floor', 'seat', outward(blob((2.6, .05, 1.5), (.35, .46, 0), 12)), both=False)
+    # Two pieces: the rear one is narrow, between the wheel wells.
+    c.add('floor', 'seat', blob((1.90, .05, 1.5), (0, .46, 0), 12), blob((.90, .05, 1.08), (1.20, .46, 0), 12), both=False)
     z = np.linspace(-.70, .70, 41)
     prof = np.array([(-.80, .875), (-.62, .905), (-.40, .915), (-.20, .905), (-.13, .885), (-.115, .85), (-.13, .78), (-.17, .70), (-.20, .55), (-.75, .50)])
     from scipy.interpolate import PchipInterpolator
@@ -724,7 +726,8 @@ def wheels(c):
             for mat, m in parts:
                 v, n = m.v.copy(), m.n.copy()
                 if x < 0 and mat != 'satin':                                   # on the photo the front wheel shows a window at the top
-                    q = np.array([[np.cos(np.pi / 6), -.5, 0], [.5, np.cos(np.pi / 6), 0], [0, 0, 1]])
+                    t = np.radians(24)
+                    q = np.array([[np.cos(t), -np.sin(t), 0], [np.sin(t), np.cos(t), 0], [0, 0, 1]])
                     v, n = v @ q.T, n @ q.T
                 if side_ < 0:                               # turn, do not mirror: badge stays readable
                     v, n = v * [-1, 1, -1], n * [-1, 1, -1]

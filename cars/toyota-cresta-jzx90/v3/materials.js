@@ -11,6 +11,12 @@ export function makeMaterials() {
   const std = o => new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, ...o });
   const phy = o => new THREE.MeshPhysicalMaterial({ side: THREE.DoubleSide, ...o });
   const clear = (color, opacity, order, more = {}) => { const m = phy({ color, transparent: true, opacity, roughness: .04, metalness: 0, depthWrite: false, forceSinglePass: true, side: THREE.FrontSide, ...more }); m.userData.order = order; return m; };
+  // Faces that turn away from the side of the car get darker: the ridges and the window shoulders of the wheel
+  // stay readable, as the real ones do in their own shade.
+  const shaded = m => { m.onBeforeCompile = s => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vFacing;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFacing = abs(normal.z);');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFacing;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mix(.12, 1., smoothstep(.2, .99, vFacing));');
+  }; return m; };
   const paint = phy({ clearcoat: 1, clearcoatRoughness: .035 });
   const list = {
     paint,
@@ -21,7 +27,7 @@ export function makeMaterials() {
     sill: std({ color: 0x0e0f10, roughness: .7, envMapIntensity: .6 }),
     chrome: std({ color: 0xdfe3e6, metalness: 1, roughness: .12 }),
     satin: std({ color: 0xb6babd, metalness: 1, roughness: .32 }),
-    wheel: phy({ color: 0x9b9d9f, metalness: .75, roughness: .30, clearcoat: .6, clearcoatRoughness: .1 }),
+    wheel: shaded(phy({ color: 0xd0d2d3, metalness: .68, roughness: .27, clearcoat: .6, clearcoatRoughness: .1 })),
     disc: std({ color: 0x77797a, metalness: .9, roughness: .42 }),
     caliper: std({ color: 0x3b3d3f, metalness: .5, roughness: .6 }),
     rubber: std({ color: 0x131415, roughness: .82, envMapIntensity: .75 }),
