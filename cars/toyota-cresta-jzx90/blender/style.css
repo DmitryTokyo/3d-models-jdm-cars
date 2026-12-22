@@ -32,3 +32,13 @@ nav button#mark.active { background: #e5484d; color: #fff; border-color: #e5484d
 #version[hidden] { display: none; }
 #version b { font-size: 15px; }
 #version small { display: block; color: #6a6f76; }
+#sketch { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#sketch polyline { fill: none; stroke-width: 2.5px; stroke-linecap: round; stroke-linejoin: round;
+  vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 1px #fffc); }
+#pens, #sketch-tools { display: flex; align-items: center; gap: 8px; }
+#pens { margin: 0 8px; }
+#sketch-tools[hidden] { display: none; }
+#pens button { width: 28px; height: 28px; padding: 0; border: 2px solid #faf9f6; background: var(--pen);
+  box-shadow: 0 0 0 1px #c9c6bf; transition: transform .15s, box-shadow .15s; }
+#pens button:hover { transform: scale(1.1); }
+#pens button[aria-pressed="true"] { transform: scale(1.1); box-shadow: 0 0 0 3px #23262b; }

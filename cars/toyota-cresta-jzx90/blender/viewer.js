@@ -202,6 +202,40 @@ let box = nums(params.get('box'));
 if (box?.length !== 4) box = null;
 if (params.get('wire') === '1') document.getElementById('wire').checked = true;
 
+// Drawing: freehand lines over the stage, one drawing for each view. A line keeps its points in pixels
+// of the 1000 x 668 stage. In the side, front and rear views these are the pixels of the photo.
+// The link keeps each line as <colour>=x,y,x,y…, so the agent gets the exact points of the user.
+const PENS = { yellow: '#ffd60a', red: '#e5232b', green: '#12a84a', blue: '#1769ff', black: '#000000' };
+const sketch = document.getElementById('sketch');
+const drawings = {};
+const stage = document.getElementById('stage');
+const markButton = document.getElementById('mark');
+let pen = null, line = null, marking = false, start = null;
+const cameraNow = () => [...perspective.position.toArray(), ...controls.target.toArray()];
+{
+  const lines = [...params].filter(([key]) => key in PENS).map(([colour, text]) => ({ colour, points: nums(text) }))
+    .filter(l => l.points.length >= 4 && l.points.length % 2 === 0);
+  if (lines.length) drawings[view in VIEWS ? view : 'free'] = { lines, cam: cameraNow() };
+}
+// A drawing over the 3D view is correct only from the camera it was made with.
+function visibleLines() {
+  const d = drawings[view];
+  if (!d) return [];
+  return VIEWS[view] || cameraNow().every((v, i) => Math.abs(v - d.cam[i]) < .002) ? d.lines : [];
+}
+
+function makeLink() {
+  // Plain commas, not %2C: the link stays readable in the chat.
+  const list = (values, digits) => values.map(v => +v.toFixed(digits)).join(',');
+  const lines = visibleLines(), query = [`view=${view}`];
+  if (!VIEWS[view] && (box || lines.length)) query.push(`cam=${list(cameraNow(), 3)}`);
+  if (box) query.push(`box=${list(box, 3)}`);
+  if (document.getElementById('wire').checked) query.push('wire=1');
+  for (const l of lines) query.push(`${l.colour}=${list(l.points, 1)}`);
+  return `${location.origin}${location.pathname}?${query.join('&')}`;
+}
+const saveLink = () => history.replaceState(null, '', makeLink());
+
 function applyOpacity() {
   const over = !photo.hidden;
   for (const m of [paint, rubber, rim, wireMat, cabin, trim, glass, seam,
@@ -218,10 +252,7 @@ function applyOpacity() {
 
 function setBox(next) {
   box = next;
-  photo.style.transform = box ? `scale(${1 / box[2]}) translate(${-box[0] * 100}%, ${-box[1] * 100}%)` : '';
-  const url = new URL(location.href);
-  if (!box) for (const key of ['box', 'cam']) url.searchParams.delete(key);
-  history.replaceState(null, '', url);
+  saveLink();
   draw();
 }
 
@@ -243,11 +274,9 @@ function show(name, keepBox = false) {
   }
   photo.hidden = !v || !compare.checked;
   document.getElementById('compare-bar').hidden = !v;
-  controls.enabled = !v;
+  updateTools();
   for (const b of document.querySelectorAll('button[data-view]')) b.classList.toggle('active', b.dataset.view === view);
-  const url = new URL(location.href);
-  url.searchParams.set('view', view);
-  history.replaceState(null, '', url);
+  saveLink();
   applyOpacity();
   draw();
 }
@@ -280,43 +309,135 @@ function draw() {
     const camera = VIEWS[view] ? flat : perspective;
     if (box) camera.setViewOffset(1000, 668, box[0] * 1000, box[1] * 668, box[2] * 1000, box[3] * 668);
     else if (camera.view?.enabled) camera.clearViewOffset();
+    photo.style.transform = box ? `scale(${1 / box[2]}) translate(${-box[0] * 100}%, ${-box[1] * 100}%)` : '';
     renderer.render(scene, camera);
+    drawSketch();
   });
 }
 controls.addEventListener('change', draw);
 addEventListener('resize', draw);
-show(view, true);
 // A turn of the camera leaves the close part and shows the full stage again.
 controls.addEventListener('start', () => { if (box) setBox(null); });
 
+// The mark and the pens share the pointer: only one of them is active, and the camera stands still.
+function updateTools() {
+  const busy = marking || pen;
+  markButton.classList.toggle('active', marking);
+  stage.classList.toggle('marking', !!busy);
+  for (const b of document.querySelectorAll('button[data-pen]')) b.setAttribute('aria-pressed', b.dataset.pen === pen);
+  controls.enabled = !busy && !VIEWS[view];
+  controls.enableDamping = !busy;
+  controls.update();
+  // A pen returns the camera to the drawing that is already in the 3D view.
+  const d = drawings[view];
+  if (pen && !VIEWS[view] && d?.lines.length && !visibleLines().length) {
+    perspective.position.set(...d.cam.slice(0, 3));
+    controls.target.set(...d.cam.slice(3));
+    controls.update();
+    box = null;
+  }
+  draw();
+}
+for (const b of document.querySelectorAll('button[data-pen]')) {
+  b.style.setProperty('--pen', PENS[b.dataset.pen]);
+  b.addEventListener('click', () => {
+    pen = pen === b.dataset.pen ? null : b.dataset.pen;
+    marking = false;
+    updateTools();
+  });
+}
+function drawSketch() {
+  const [x, y, w, h] = box ?? [0, 0, 1, 1];
+  sketch.setAttribute('viewBox', [x * 1000, y * 668, w * 1000, h * 668].join(' '));
+  const lines = visibleLines();
+  sketch.replaceChildren(...lines.map(l => {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+    // One point twice makes a visible dot.
+    el.setAttribute('points', (l.points.length === 2 ? [...l.points, ...l.points] : l.points).join(' '));
+    el.setAttribute('stroke', PENS[l.colour]);
+    return el;
+  }));
+  document.getElementById('sketch-tools').hidden = !lines.length;
+}
+function stagePoint(e) {
+  const [x, y] = part(e), [bx, by, bw, bh] = box ?? [0, 0, 1, 1];
+  return [(bx + x * bw) * 1000, (by + y * bh) * 668];
+}
+// Douglas–Peucker: drop the points that are nearer than `limit` to the line, so the link stays short.
+function simplify(points, limit) {
+  const at = i => [points[i * 2], points[i * 2 + 1]];
+  const last = points.length / 2 - 1, keep = new Set([0, last]), jobs = [[0, last]];
+  while (jobs.length) {
+    const [a, b] = jobs.pop(), [ax, ay] = at(a), [bx, by] = at(b);
+    const dx = bx - ax, dy = by - ay, length2 = dx * dx + dy * dy;
+    let far = limit, found = -1;
+    for (let i = a + 1; i < b; i++) {
+      const [x, y] = at(i);
+      const t = length2 ? Math.min(Math.max(((x - ax) * dx + (y - ay) * dy) / length2, 0), 1) : 0;
+      const d = Math.hypot(x - ax - t * dx, y - ay - t * dy);
+      if (d > far) [far, found] = [d, i];
+    }
+    if (found > 0) { keep.add(found); jobs.push([a, found], [found, b]); }
+  }
+  const kept = [...keep].sort((a, b) => a - b).flatMap(at);
+  return kept.length === 2 ? [...kept, ...kept] : kept;
+}
+function undoLine() {
+  if (line || !visibleLines().length) return;
+  drawings[view].lines.pop();
+  drawSketch();
+  saveLink();
+}
+document.getElementById('undo').addEventListener('click', undoLine);
+document.getElementById('erase').addEventListener('click', () => {
+  delete drawings[view];
+  drawSketch();
+  saveLink();
+});
+document.getElementById('copy').addEventListener('click', copyLink);
+addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.code === 'KeyZ') { e.preventDefault(); undoLine(); }
+});
+
 // Marking: drag a frame over the model (or click a point). The page copies a link to this place.
-const stage = document.getElementById('stage');
-const markButton = document.getElementById('mark');
 const markBox = document.getElementById('mark-box');
 const toast = document.getElementById('toast');
-let marking = false, start = null;
-function setMarking(on) {
-  marking = on;
-  markButton.classList.toggle('active', on);
-  stage.classList.toggle('marking', on);
-  controls.enabled = !on && !VIEWS[view];
-}
-markButton.addEventListener('click', () => setMarking(!marking));
+markButton.addEventListener('click', () => {
+  marking = !marking;
+  pen = null;
+  updateTools();
+});
 const part = e => {
   const r = canvas.getBoundingClientRect();
   return [Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1), Math.min(Math.max((e.clientY - r.top) / r.height, 0), 1)];
 };
 canvas.addEventListener('pointerdown', e => {
-  if (!marking) return;
-  start = part(e);
+  if (!marking && !pen || line || start) return;
+  if (pen) {
+    if (!visibleLines().length) drawings[view] = { lines: [], cam: cameraNow() };
+    line = { colour: pen, points: stagePoint(e) };
+    drawings[view].lines.push(line);
+    drawSketch();
+  } else start = part(e);
   try { canvas.setPointerCapture(e.pointerId); } catch { /* a synthetic event has no pointer */ }
 });
 canvas.addEventListener('pointermove', e => {
+  if (line) {
+    line.points.push(...stagePoint(e));
+    drawSketch();
+  }
   if (!start) return;
   const [x, y] = part(e);
   Object.assign(markBox.style, { left: `${Math.min(x, start[0]) * 100}%`, top: `${Math.min(y, start[1]) * 100}%`,
     width: `${Math.abs(x - start[0]) * 100}%`, height: `${Math.abs(y - start[1]) * 100}%` });
   markBox.hidden = false;
+});
+for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, () => {
+  if (!line) return;
+  line.points = simplify(line.points, .4 * (box?.[2] ?? 1));
+  line = null;
+  drawSketch();
+  saveLink();
 });
 canvas.addEventListener('pointerup', e => {
   if (!start) return;
@@ -329,22 +450,14 @@ canvas.addEventListener('pointerup', e => {
   if (box) next = [box[0] + next[0] * box[2], box[1] + next[1] * box[3], next[2] * box[2], next[3] * box[3]];
   start = null;
   markBox.hidden = true;
-  setMarking(false);
+  marking = false;
+  updateTools();
   setBox(next);
   copyLink();
 });
 
 function copyLink() {
-  // Plain commas, not %2C: the link stays short and readable in the chat.
-  const list = values => values.map(v => +v.toFixed(3)).join(',');
-  const query = [`view=${view}`];
-  if (!VIEWS[view]) {
-    const p = perspective.position, t = controls.target;
-    query.push(`cam=${list([p.x, p.y, p.z, t.x, t.y, t.z])}`);
-  }
-  query.push(`box=${list(box)}`);
-  if (document.getElementById('wire').checked) query.push('wire=1');
-  const link = `${location.origin}${location.pathname}?${query.join('&')}`;
+  const link = makeLink();
   history.replaceState(null, '', link);
   const say = text => {
     toast.textContent = text;
@@ -353,8 +466,9 @@ function copyLink() {
     say.timer = setTimeout(() => { toast.hidden = true; }, 6000);
   };
   navigator.clipboard.writeText(link).then(
-    () => say('Ссылка скопирована. Вставь её в чат и напиши, что здесь не так. Кнопка 3D или поворот — назад.'),
+    () => say('Ссылка скопирована. Вставь её в чат и напиши, что здесь не так.'),
     () => say(link));
 }
+show(view, true);
 // For checks from the console: move the camera with debug.perspective and call debug.draw().
 window.debug = { perspective, controls, draw, glass, trim, scene };

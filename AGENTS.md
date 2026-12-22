@@ -69,6 +69,9 @@ libraries.
 - The user can send a mark link of the Blender page (`?view=…&cam=…&box=…`). The button «Отметить» makes it:
   the page shows only the marked box, close, from the camera of the user. Open the link, take one screenshot,
   and look at it before you make your own views. The user's words in the message tell what is wrong there.
+- A link can also have lines that the user drew: `yellow=`, `red=`, `green=`, `blue=` and `black=`, one parameter for
+  each line. The values are points `x,y,x,y…` in pixels of the 1000 x 668 stage. In the views `side`, `front` and
+  `rear` these are the pixels of the photo. Use the numbers as the border that the user sees, and compare the model with them.
 - Read and analyze images (photos and screenshots) with `direnv exec . python <script>`.
   Your shell does not load direnv, so always start Python with `direnv exec .`. The environment has these packages:
   - Pillow (`from PIL import Image`): open, crop, resize, compare, and put images side by side.

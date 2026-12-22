@@ -18,6 +18,7 @@
   <div id="stage">
     <img id="photo" alt="" hidden>
     <canvas id="view"></canvas>
+    <svg id="sketch" viewBox="0 0 1000 668" preserveAspectRatio="none" aria-hidden="true"></svg>
     <p id="status">Загружаю кузов…</p>
     <p id="version" hidden></p>
     <div id="mark-box" hidden></div>
@@ -33,6 +34,19 @@
     <button data-view="front">Перед</button>
     <button data-view="rear">Зад</button>
     <button id="mark" title="Обведи место на модели: страница скопирует ссылку на этот кусок">Отметить</button>
+    <div id="pens" role="group" aria-label="Рисовать">
+      <span>Рисовать</span>
+      <button data-pen="yellow" aria-label="Жёлтый" aria-pressed="false" title="Жёлтый: рисуй по модели. Второе нажатие выключает"></button>
+      <button data-pen="red" aria-label="Красный" aria-pressed="false" title="Красный: рисуй по модели. Второе нажатие выключает"></button>
+      <button data-pen="green" aria-label="Зелёный" aria-pressed="false" title="Зелёный: рисуй по модели. Второе нажатие выключает"></button>
+      <button data-pen="blue" aria-label="Синий" aria-pressed="false" title="Синий: рисуй по модели. Второе нажатие выключает"></button>
+      <button data-pen="black" aria-label="Чёрный" aria-pressed="false" title="Чёрный: рисуй по модели. Второе нажатие выключает"></button>
+    </div>
+    <div id="sketch-tools" hidden>
+      <button id="undo" title="Убрать последнюю линию (Cmd+Z)">Отменить</button>
+      <button id="erase" title="Убрать весь рисунок этого вида">Стереть</button>
+      <button id="copy" title="Скопировать ссылку с рисунком для чата">Скопировать ссылку</button>
+    </div>
     <label title="Исходная сетка Blender до сглаживания"><input type="checkbox" id="wire"> сетка Blender</label>
   </nav>
   <script type="module" src="viewer.js"></script>
