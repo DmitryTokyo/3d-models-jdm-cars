@@ -49,6 +49,7 @@ BOTTOM = [[30, 415], [38, 435.7], [41, 439.4], [44, 441.0], [46, 441.4], [115, 4
           [838, 435], [900, 424], [945, 418], [966, 412], [976, 385]]
 WHEELS = [187, 757]
 WHEEL_Y, ARCH_R = 423, 75
+ARCH_WALL, ARCH_OUT = .58, 1.5   # inner wall of a wheel well (the tyre starts at .64) and the outer end of its cutter, m
 # Height, half width and slope of the flank (front and rear photos).
 FLANK = [[0, .80, .20], [.2, .84, .20], [.45, .875, .035], [.65, .87, -.085], [.78, .853, -.17],
          [.82, .842, -.36], [.9, .81, -.49], [1, .75, -.58], [1.15, .67, -.54], [1.28, .60, -.59],
@@ -76,7 +77,7 @@ TAIL_R = .02        # radius of the lower corners of the rear bumper: 3 cm lifte
 # Where the corner radius grows and fades. At the nose it starts ahead of NOSE_LAST: the floor
 # drops 5 cm between the first two rings, and a radius that grew from NOSE_LAST left the lowest
 # flank row 3.5 cm low at the second ring, which waved the lower edge at the corners.
-NOSE_ROUND, TAIL_SQUARE = (24, 56), (840, 900)
+NOSE_ROUND, TAIL_SQUARE = (24, 56), (780, 850)
 CABIN_FROM, CABIN_TO = 350, 825
 SUBDIV = 3          # subdivision level of the exported shell
 FIT_STEPS = 30      # passes that move the cage until the smooth surface meets the outline
@@ -276,7 +277,7 @@ def plan_share(px, y):
 # Rear quarter and bumper creases, as in the Three.js model (../threejs/main.js, halfWidth):
 # a shoulder bulge on the rear wing and bumper (its top and bottom make two highlights) and a
 # lower lip. Values are side-photo pixels and metres.
-REAR_AMP = (.010, .009, .014)           # shoulder, lip bulge, lip recess, in metres
+REAR_AMP = (.010, .006, .008)           # shoulder, lip bulge, lip recess, in metres
 # Top and bottom rows of the shoulder rise, in side-photo pixels by column. Above the rise the
 # flank is dark and inside it is the bright shoulder band. On the wing (left of column 885) the
 # rise is longer: the dark fold at its top sits at the photo height (py 350). From column 890 it
@@ -303,7 +304,10 @@ def rear_profile(px, y):
     end = (359.8 - 2.6 * smoothstep(px, 830, 930) - 1.0 * smoothstep(px, 930, 950)
            - 2.6 * smoothstep(px, 945, 972) + 2.2 * smoothstep(px, 895, 920))
     shoulder = REAR_AMP[0] * smoothstep(py, start, end) * (1 - smoothstep(py, 378, 399))
-    lip = REAR_AMP[1] * smoothstep(py, 397, 403) - REAR_AMP[2] * smoothstep(py, 404, 410)
+    # The lip is set by the height above the bottom edge, not by the photo row: the edge rises
+    # towards the corner, and a narrow lip at a fixed row crossed the sloping grid rows and rippled.
+    d = lerp(BOTTOM, px) - py
+    lip = REAR_AMP[1] * (1 - smoothstep(d, 16, 30)) - (REAR_AMP[1] + REAR_AMP[2]) * (1 - smoothstep(d, 2, 15))
     return weight * (shoulder + lip)
 
 
@@ -785,19 +789,23 @@ def fit_cage(obj, targets):
 
 
 def cut_wheel_arches(obj):
+    """One short cylinder from each side per axle: its cap makes the inner wall of a closed, dark well."""
+    dark = glass.material("interior", (.02, .021, .023), .8)
     for px in WHEELS:
-        bpy.ops.mesh.primitive_cylinder_add(vertices=96, radius=ARCH_R / SIDE["scale"], depth=3,
-                                            location=(to_x(px), 0, to_y(WHEEL_Y)),
-                                            rotation=(math.pi / 2, 0, 0))
-        cutter = bpy.context.object
-        cutter.name = f"arch_cutter_{px}"
-        boolean = obj.modifiers.new(f"arch_{px}", "BOOLEAN")
-        boolean.operation = "DIFFERENCE"
-        boolean.solver = "EXACT"
-        boolean.material_mode = "INDEX"     # keep the paint slot, add no empty slot of the cutter
-        boolean.object = cutter
-        cutter.hide_set(True)
-        cutter.hide_render = True
+        for side in (1, -1):
+            bpy.ops.mesh.primitive_cylinder_add(vertices=96, radius=ARCH_R / SIDE["scale"], depth=ARCH_OUT - ARCH_WALL,
+                                                location=(to_x(px), side * (ARCH_WALL + ARCH_OUT) / 2, to_y(WHEEL_Y)),
+                                                rotation=(math.pi / 2, 0, 0))
+            cutter = bpy.context.object
+            cutter.name = f"arch_cutter_{px}_{side}"
+            cutter.data.materials.append(dark)
+            boolean = obj.modifiers.new(f"arch_{px}_{side}", "BOOLEAN")
+            boolean.operation = "DIFFERENCE"
+            boolean.solver = "EXACT"
+            boolean.material_mode = "TRANSFER"     # the cut faces take the dark material of the cutter
+            boolean.object = cutter
+            cutter.hide_set(True)
+            cutter.hide_render = True
 
 
 def main():
@@ -825,7 +833,7 @@ def main():
         bpy.ops.object.modifier_apply(modifier=modifier.name)
     for cutter in [o for o in bpy.data.objects if o.name.startswith("arch_cutter")]:
         bpy.data.objects.remove(cutter)
-    # The boolean leaves an empty material slot of the cutter; no face uses it.
+    # An empty material slot, if the boolean leaves one, has no faces.
     while None in list(obj.data.materials):
         obj.data.materials.pop(index=list(obj.data.materials).index(None))
     bpy.ops.object.shade_smooth_by_angle(angle=math.radians(35))
