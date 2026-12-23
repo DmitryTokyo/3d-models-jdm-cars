@@ -586,39 +586,47 @@ def deck(x, z):
     return lo
 
 
+def smoother(v, a, b):
+    """Like step, but the curvature is even too: reflections show no line where it starts."""
+    t = np.clip((v - a) / (b - a), 0, 1)
+    return t ** 3 * (10 - 15 * t + 6 * t * t)
+
+
 def spoiler(c):
-    """One loft: a thin wing in the middle, feet on the boot lid, and tips that hang over the wings with a gap."""
-    from scipy.interpolate import PchipInterpolator
+    """One loft: a thin wing in the middle, feet on the boot lid, and tips that hang over the wings with a gap.
+
+    Every line of it is one smooth formula. A table with many points makes waves on the paint."""
     INNER, SEAM, TIP = .5520, .632, .697           # inner wall of the foot, side gap of the lid, end of the tip
-    crest = PchipInterpolator([0, .34, .42, .51, .57, .614, .646, .667, .6885, TIP], [1.0620, 1.0515, 1.0485, 1.0445, 1.0405, 1.0375, 1.0325, 1.0245, 1.0070, .9870])
+    corner = lambda z, a, p: 1 - (1 - np.clip((z - a) / (TIP - a), 0, 1) ** p) ** (1 / p)      # 0 to 1, round
+    crest = lambda z: 1.0620 - .0640 * z * z - .0450 * corner(z, .57, 2.8)
     # Top line from the front edge to the back edge: share of the length, share of the height.
-    wing = PchipInterpolator([0, .15, .35, .60, .80, 1], [0, .50, .86, 1, .92, .62])
-    foot = PchipInterpolator([0, .16, .33, .52, .72, .90, 1], [0, .32, .62, .86, .98, 1, .84])
-    u = np.linspace(0, 1, 34)
+    wing = lambda u: np.where(u < .6, 1 - (1 - u / .6) ** 2, 1 - .38 * ((u - .6) / .4) ** 2)
+    foot = lambda u: 1 - np.abs(1 - u / .92) ** 2.3 - .15 * np.clip((u - .8) / .2, 0, 1) ** 3
+    u = np.linspace(0, 1, 48)
     u = u + .05 * np.sin(2 * np.pi * u) * -1       # more points at both edges
     rows = []
-    for z in np.concatenate([np.linspace(0, .40, 12), np.linspace(.42, INNER, 34), np.linspace(.556, .64, 34), .64 + (TIP - .64) * np.sin(np.linspace(.06, np.pi / 2, 26))]):
-        e, h = step(z, .47, .61), step(z, .36, .54)    # the plan and the height change to the foot
-        g = np.clip((z - .655) / (TIP - .655), 0, 1)
-        round_ = np.sqrt(max(1 - g ** 2.4, 0))     # the tip is round from above
-        x0 = 2.262 * (1 - e) + 2.098 * e + .075 * (1 - round_)
-        x1 = 2.411 - .148 * z * z - .035 * (1 - round_)
+    for z in np.concatenate([np.linspace(0, .36, 12), np.linspace(.37, INNER, 60), np.linspace(.555, .62, 30), .62 + (TIP - .62) * np.sin(np.linspace(.04, np.pi / 2, 40))]):
+        e, h = smoother(z, .42, .64), smoother(z, .47, .62)    # the plan and the height change to the foot
+        tip = corner(z, .60, 3)                    # the tip is round from above
+        x0 = 2.262 * (1 - e) + 2.098 * e + .075 * tip
+        x1 = 2.411 - .148 * z * z - .035 * tip
         x = x0 + (x1 - x0) * u
         base = 1.052 - .075 * z * z
-        front = base * (1 - h) + (deck(np.array([x0]), np.array([z]))[0] if z < SEAM else .986) * h
+        out = smoother(z, .58, .66)                # from the lid to the level edge of the tip
+        front = base * (1 - h) + (deck(np.array([x0]), np.array([min(z, SEAM)]))[0] * (1 - out) + .986 * out) * h
         top_ = front + (crest(z) - front) * (wing(u) * (1 - h) + foot(u) * h)
         # The lower line: a flat part, then a back face that leans out to the upper edge.
         flat, back = np.clip(u / .86, 0, 1), np.clip((u - .86) / .14, 0, 1) ** 1.1
         lean = lambda x, y: (x + (x1 - x) * back, y + (top_[-1] - .002 - y) * back)
         xw, yw = lean(x0 + (x1 - .016 - x0) * flat, base - (.008 - .008 * z) * np.sin(np.pi * flat ** .8) - .010 * flat)
         # Under the foot: into the lid. Under the tip: level, so the round wing leaves a gap.
-        xf = x0 + (x1 - .072 * round_ - x0) * flat
+        xf = x0 + (x1 - .072 * (1 - tip) - x0) * flat
         seat = step(z, SEAM - .026, SEAM + .004)
         xf, yf = lean(xf, (deck(xf, np.full(len(u), z)) - .006) * (1 - seat) + .9835 * seat)
         t = np.clip((z - .500) / (INNER - .500), 0, 1)
         f = 1 - np.sqrt(1 - t * t)                 # the opening ends with a quarter circle
         xl, low = xw * (1 - f) + xf * f, yw * (1 - f) + yf * f
-        top_ = np.maximum(top_, np.interp(x, xl, low) + .0015)
+        low = np.minimum(low, np.interp(xl, x, top_) - .0015)      # the top stays smooth, the lower side gives way
         rows.append(np.concatenate([np.stack([x, top_], 1), np.stack([xl, low], 1)[::-1]]))
         rows[-1] = np.concatenate([rows[-1], np.full((2 * len(u), 1), z)], 1)
     last = rows[-1]
